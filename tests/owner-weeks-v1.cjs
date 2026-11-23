@@ -18,6 +18,56 @@ module.exports=function(){
  assert(grid.innerHTML.includes('371,00'));assert(grid.innerHTML.includes('К предыдущей неделе'));
  grid.buttons[4].onclick();assert.equal(state.from,date(21));c.renderWeeks();assert.equal(grid.buttons.length,6);
  assert(grid.innerHTML.includes('data-from="'+date(21)+'" data-to="'+date(27)+'" aria-pressed="true"'));
+ const scope=state;
+ const latest=()=>grid.innerHTML.split('</button>')[0];
+ const tone=(html,metric)=>html.match(new RegExp('data-owner-metric="'+metric+'" data-owner-tone="([^"]+)"'))?.[1];
+ const checkLatest=(expected)=>{
+  c.renderWeeks();const card=latest();
+  for(const [metric,t] of Object.entries(expected))assert.equal(tone(card,metric),t,metric);
+  assert.equal(tone(card,'ads-change'),'neutral');
+  assert.equal(grid.buttons.length,6);
+ };
+ const setWeek=(offset,ordersQty,ads,profit)=>rows.slice(offset,offset+7).forEach(r=>Object.assign(r,{ordersQty,ads,profit}));
+ Object.assign(scope,{week:date(49),from:date(49),to:date(55)});
+ setWeek(42,20,40,12);setWeek(49,10,30,5);
+ checkLatest({profit:'positive','profit-change':'negative','ordersQty-change':'negative',cpo:'negative','cpo-change':'negative'});
+ assert(latest().includes('3,00 ₽'));assert(latest().includes('+50'));
+ setWeek(42,10,30,-8);setWeek(49,12,24,-4);
+ checkLatest({profit:'negative','profit-change':'positive','ordersQty-change':'positive',cpo:'positive','cpo-change':'positive'});
+ setWeek(42,12,24,0);setWeek(49,12,24,0);
+ checkLatest({profit:'neutral','profit-change':'neutral','ordersQty-change':'neutral',cpo:'neutral','cpo-change':'neutral'});
+ setWeek(42,0,0,0);setWeek(49,10,25,5);
+ checkLatest({'profit-change':'neutral','ordersQty-change':'neutral',cpo:'neutral','cpo-change':'neutral'});
+ setWeek(42,10,20.001,1);setWeek(49,10,20.003,1);
+ checkLatest({cpo:'negative','cpo-change':'negative'});assert(latest().includes('2,00 ₽'));
+ setWeek(49,0,25,1);checkLatest({cpo:'neutral','cpo-change':'neutral'});
+ const originalDocument=c.document;
+ const visible=()=>rows.filter(r=>r.iso>=scope.from&&r.iso<=scope.to);
+ c.getGroups=()=>[{rows:visible()}];c.managementDailyScopeV9=visible;
+ c.zone=()=>({code:'normal',label:'Норма'});
+ function card(title,description,status=false){
+  const value={dataset:{},classList:{contains:n=>status&&n==='good'}};
+  const note={textContent:description,append(t){this.textContent+=t;}};
+  return {value,note,lines:[],textContent:title+' '+description,querySelector:s=>s==='.l'?{textContent:title}:s==='.v'?value:note,append(x){this.lines.push(x);}};
+ }
+ function kpis(id,daily){
+  const cards=[card('ЧП после НДС',''),card('Заказы','14 шт.'),card('CPO факт','реклама / заказ',true),card('Реклама ФАКТ','')];
+  c.document={getElementById:k=>k===id?{querySelectorAll:()=>cards}:k==='dateFrom'?{value:scope.from}:k==='dateTo'?{value:scope.to}:null,createElement:()=>({})};
+  c.pakkomDecorateKpis(id,daily);
+  return cards;
+ }
+ setWeek(42,20,40,12);setWeek(49,10,30,5);
+ for(const [id,daily] of [['kpis',false],['dailyKpis',true]]){
+  const [profit,orders,cpo,ads]=kpis(id,daily);
+  assert.equal(profit.value.dataset.ownerTone,'positive');assert.equal(tone(profit.lines[0].innerHTML,'profit-change'),'negative');
+  assert.equal(tone(orders.lines[0].innerHTML,'ordersQty-change'),'negative');
+  assert.equal(cpo.value.dataset.ownerTone,'negative');assert.equal(tone(cpo.lines[0].innerHTML,'cpo-change'),'negative');
+  assert.equal(cpo.value.textContent,'3,00 ₽');assert(cpo.note.textContent.includes('Норма'));
+  assert.equal(ads.lines.length,0);
+ }
+ Object.assign(scope,{from:date(41),to:date(53)});
+ for(const card of kpis('kpis',false))assert.equal(card.lines.length,0,'Week comparison outside a comparable week');
+ c.document=originalDocument;
  const raw=[0,1,20,1,1,0,0,1,60,60,30,10,1,2,17,10,1,0,0];
  const period={days:[['sample',[raw],[]]]};c.applyPakkomFinancialPeriodV1=(_s,u)=>u;
  assert.equal(c.applyPakkomCostedOwnerPeriodV1('',period),period);

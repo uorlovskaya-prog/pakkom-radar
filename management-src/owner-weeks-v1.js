@@ -12,6 +12,10 @@ function applyPakkomOwnerWeeksV1(source) {
  #weekGrid .owner-week dl div{display:flex;justify-content:space-between;align-items:baseline;gap:5px;margin-top:4px}
  #weekGrid .owner-week dt,#weekGrid .owner-week dd{margin:0}
  #weekGrid .owner-week dd{text-align:right;font-variant-numeric:tabular-nums}
+ [data-owner-tone="positive"]{color:#6de1a5!important}
+ [data-owner-tone="negative"]{color:#ff9a9e!important}
+ .kpi .v[data-owner-tone="neutral"]{color:var(--tx,inherit)!important}
+ .owner-period-change{display:block;font-size:12px;line-height:1.4;margin-top:4px;color:var(--mut,#8fa2bc)}
  #weekGrid .owner-week small{display:block;color:var(--mut,#546477);line-height:1.3;margin-top:5px}
  </style>`;
  const render=String.raw`/* PAKKOM_OWNER_WEEKS_V1 */
@@ -22,6 +26,87 @@ function applyPakkomOwnerWeeksV1(source) {
   const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);
  }
  function pakkomMonday(iso){return pakkomWeekShift(iso,-(new Date(iso+'T00:00:00Z').getUTCDay()+6)%7);}
+ const pakkomAmountFormat=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+ function pakkomAmount(n,showPositive=false){
+  return Number.isFinite(n)?(showPositive&&n>0?'+':'')+pakkomAmountFormat.format(n===0?0:n)+' ₽':'—';
+ }
+ function pakkomTone(direction){
+  return Number.isFinite(direction)&&direction!==0?(direction>0?'positive':'negative'):'neutral';
+ }
+ function pakkomValue(html,direction,metric){
+  return '<span data-owner-metric="'+metric+'" data-owner-tone="'+pakkomTone(direction)+'">'+html+'</span>';
+ }
+ function pakkomCpo(s){
+  return s&&Number.isFinite(s.ads)&&Number.isFinite(s.ordersQty)&&s.ordersQty>0?s.ads/s.ordersQty:null;
+ }
+ function pakkomDifference(current,previous){
+  return Number.isFinite(current)&&Number.isFinite(previous)&&previous!==0?(current-previous)/Math.abs(previous):null;
+ }
+ function pakkomChange(delta,metric){
+  let label='—';
+  if(Number.isFinite(delta)){
+   const precision=delta&&Math.abs(delta)<.001?4:1;
+   const fmt=new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:precision,signDisplay:'exceptZero'});
+   label=delta&&Math.abs(delta)<.0000005?(delta>0?'+':'−')+'<0,0001 %':fmt.format(delta);
+  }
+  return pakkomValue(label,metric==='ads'?0:metric==='cpo'&&delta!==null?-delta:delta,metric+'-change');
+ }
+ function pakkomInScope(from,to){
+  const savedWeek=state.week, savedFrom=state.from, savedTo=state.to;
+  try{
+   state.week='history';state.from=from;state.to=to;
+   return base(true).filter(r=>r.iso>=from&&r.iso<=to);
+  }finally{state.week=savedWeek;state.from=savedFrom;state.to=savedTo;}
+ }
+ function pakkomWeekMeasure(rows,from,to){
+  for(let dt=from;dt<=to;dt=pakkomWeekShift(dt,1))if(!pakkomWeekDates.has(dt))return null;
+  const inRange=rows.filter(r=>r.iso>=from&&r.iso<=to);
+  return agg(groups(inRange).filter(passes).flatMap(g=>g.rows));
+ }
+ function pakkomDecorateKpis(gridId,daily){
+  const grid=document.getElementById(gridId);
+  if(!grid||!pakkomWeekCalendar.length)return;
+  const cards=[...grid.querySelectorAll('.kpi')].map(card=>({card,title:(card.querySelector('.l')?.textContent||'').trim().toLowerCase(),value:card.querySelector('.v')}));
+  if(!cards.length)return;
+  const range=daily?[document.getElementById('dateFrom')?.value,document.getElementById('dateTo')?.value]:[state.from,state.to];
+  const week=DATA.weeks?.find(w=>w.key===state.week);
+  const from=range[0]||state.from||week?.start||pakkomWeekCalendar[0];
+  const to=range[1]||state.to||week?.end||pakkomWeekCalendar.at(-1);
+  const scoped=daily?(typeof managementDailyScopeV9==='function'?managementDailyScopeV9():pakkomInScope(from,to)):null;
+  const selected=daily?groups(scoped).filter(passes):getGroups();
+  const s=agg(selected.flatMap(g=>g.rows));
+  const comparable=from===pakkomMonday(from)&&to>=from&&(to===pakkomWeekShift(from,6)||(to===pakkomWeekCalendar.at(-1)&&to<pakkomWeekShift(from,6)));
+  const previousFrom=pakkomWeekShift(from,-7),previousTo=pakkomWeekShift(to,-7);
+  const prev=comparable?pakkomWeekMeasure(pakkomInScope(previousFrom,previousTo),previousFrom,previousTo):null;
+  const hasQtyCard=cards.some(x=>/заказ/.test(x.title)&&/шт|количеств/.test(x.title));
+  for(const {card,title,value} of cards){
+   if(!value)continue;
+   let metric=null;
+   if(/^(чп|чистая прибыль)(?:$|\s)/.test(title)&&!/[/%]|на выкуп|на заказ|в день|марж|план|прогноз|изменение/.test(title)){
+    const business=title.includes('бизнес'),profit=business?DATA.business?.profit:s.profit;
+    value.textContent=pakkomAmount(profit,true);value.dataset.ownerTone=pakkomTone(profit);
+    if(!business)metric='profit';
+   }else if(/^cpo(?:$|[ ,])/.test(title)&&!/стандарт|норматив|max|лимит/.test(title)){
+    value.textContent=pakkomAmount(pakkomCpo(s));metric='cpo';
+   }else if(/заказ/.test(title)&&(/шт|количеств/.test(title)||(!hasQtyCard&&title==='заказы'&&/шт/.test(card.textContent)))){
+    metric='ordersQty';
+   }
+   if(!metric||!comparable)continue;
+   const delta=metric==='cpo'?pakkomDifference(pakkomCpo(s),pakkomCpo(prev)):pakkomDifference(s[metric],prev?.[metric]);
+   if(metric==='cpo'){
+    value.dataset.ownerTone=pakkomTone(delta===null?null:-delta);
+    const description=card.querySelector('.d');
+    if(description&&typeof zone==='function'&&['good','warn','bad'].some(k=>value.classList.contains(k))&&!/норматив|норма|контроль|критич/i.test(description.textContent)){
+     const z=zone(s);
+     if(['normal','control','critical'].includes(z.code))description.append(' · По нормативу: '+z.label);
+    }
+   }
+   const line=document.createElement('div');line.className='owner-period-change';
+   const period=to===pakkomWeekShift(from,6)?'К прошлой неделе':'К тем же дням прошлой недели';
+   line.innerHTML=(metric==='ordersQty'?'Заказы, шт. · ':'')+period+' '+pakkomChange(delta,metric);
+   card.append(line);
+  }
+ }
  function renderWeeks(){
   const grid=document.getElementById('weekGrid');
   if(!grid||!pakkomWeekCalendar.length)return;
@@ -29,22 +114,12 @@ function applyPakkomOwnerWeeksV1(source) {
   const selectedEnd=state.to||last, selectedWeek=pakkomMonday(selectedEnd);
   if(!pakkomWeekWindowEnd||selectedWeek>pakkomWeekWindowEnd||selectedWeek<pakkomWeekShift(pakkomWeekWindowEnd,-35))pakkomWeekWindowEnd=selectedWeek;
   const oldest=pakkomWeekShift(pakkomWeekWindowEnd,-42),end=pakkomWeekShift(pakkomWeekWindowEnd,6);
-  const prior={from:state.from,to:state.to,week:state.week};
-  let pool;
-  try{
-   state.from=oldest;state.to=end;state.week='history';
-   pool=base(true).filter(r=>r.iso>=oldest&&r.iso<=end);
-  }finally{Object.assign(state,prior);}
-  const measures=new Map();
+  const pool=pakkomInScope(oldest,end),measures=new Map();
   function measure(from,to){
-   const key=from+'|'+to;if(measures.has(key))return measures.get(key);
-   for(let dt=from;dt<=to;dt=pakkomWeekShift(dt,1))if(!pakkomWeekDates.has(dt))return null;
-   const rows=pool.filter(r=>r.iso>=from&&r.iso<=to);
-   const included=groups(rows).filter(passes).flatMap(g=>g.rows);
-   const value=agg(included);measures.set(key,value);return value;
+   const key=from+'|'+to;
+   if(!measures.has(key))measures.set(key,pakkomWeekMeasure(pool,from,to));
+   return measures.get(key);
   }
-  const change=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&b!==0?new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'}).format((a-b)/Math.abs(b)):'—';
-  const amount=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n)+' ₽':'—';
   const label=s=>s.slice(8)+'.'+s.slice(5,7);
   const metric=(name,value)=>'<div><dt>'+name+'</dt><dd>'+value+'</dd></div>';
   let cards='';
@@ -57,9 +132,11 @@ function applyPakkomOwnerWeeksV1(source) {
    const title=label(from)+'–'+label(to);
    cards+='<button type="button" class="owner-week" data-week="'+monday+'" data-from="'+from+'" data-to="'+to+'" aria-pressed="'+active+'"><strong>'+title+'</strong>';
    if(s){
-    cards+='<dl>'+metric('ЧП после НДС',amount(s.profit))+metric('Заказы, шт.',num(s.ordersQty))+metric('Сумма заказов',money(s.ordersRub))+metric('Реклама',money(s.ads))+metric('CPO',money(s.cpo))+'</dl>';
-    if(lastWeek)cards+='<small>'+(from!==monday||to!==sunday?'К тем же дням прошлой недели':'К предыдущей неделе')+' · ЧП '+change(s.profit,lastWeek.profit)+' · заказы '+change(s.ordersQty,lastWeek.ordersQty)+' · реклама '+change(s.ads,lastWeek.ads)+'</small>';
-    else cards+='<small>Для сравнения не хватает дней предыдущей недели.</small>';
+    const cpo=pakkomCpo(s),cpoDelta=pakkomDifference(cpo,pakkomCpo(lastWeek));
+    cards+='<dl>'+metric('ЧП после НДС',pakkomValue(pakkomAmount(s.profit,true),s.profit,'profit'))+metric('Заказы, шт.',num(s.ordersQty))+metric('Сумма заказов',money(s.ordersRub))+metric('Реклама',money(s.ads))+metric('CPO',pakkomValue(pakkomAmount(cpo),cpoDelta===null?null:-cpoDelta,'cpo'))+'</dl>';
+    const basis=from!==monday||to!==sunday?'К тем же дням прошлой недели':'К предыдущей неделе';
+    cards+='<small>'+basis+' · ЧП '+pakkomChange(pakkomDifference(s.profit,lastWeek?.profit),'profit')+' · заказы '+pakkomChange(pakkomDifference(s.ordersQty,lastWeek?.ordersQty),'ordersQty')+' · CPO '+pakkomChange(cpoDelta,'cpo')+' · реклама '+pakkomChange(pakkomDifference(s.ads,lastWeek?.ads),'ads')+'</small>';
+
    }else cards+='<small>Нет полного набора ежедневных отчётов.</small>';
    cards+='</button>';
   }
@@ -73,7 +150,15 @@ function applyPakkomOwnerWeeksV1(source) {
   };});
  }
  function renderPreviousPakkomWeeks(){`;
- return source.replace('</head>',()=>css+'</head>').replace(anchor,()=>render);
+ let html=source.replace('</head>',()=>css+'</head>').replace(anchor,()=>render);
+ for(const [name,id,daily] of [['renderKpis','kpis',false],['renderDaily','dailyKpis',true]]){
+  const decl='function '+name+'(){';
+  if(html.includes(decl)){
+   const original='pakkomOriginal'+name;
+   html=html.replace(decl,()=>decl+original+'();pakkomDecorateKpis('+JSON.stringify(id)+','+daily+');}function '+original+'(){');
+  }
+ }
+ return html;
 }
 
 /* A new owner release can only advance with confirmed costs, VAT and profit. */
