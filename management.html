@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — Управленческий дашборд</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю управленческий дашборд…</div><script id="pakkom-management-loader" type="application/json">{"base":"management-base-20261105.html","updates":["data/management-update-20261110-chain.json","data/management-update-20261111.json","data/management-operations-20261115.json","data/management-financial-20261117.json","data/management-financial-20261118.json"]}</script>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — Управленческий дашборд</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю управленческий дашборд…</div><script id="pakkom-management-loader" type="application/json">{"base":"management-base-20261105.html","updates":["data/management-update-20261110-chain.json","data/management-update-20261111.json","data/management-operations-20261115.json","data/management-financial-20261117.json","data/management-financial-20261118.json","data/management-financial-20261122.json"]}</script>
 <script>
 // PAKKOM_MANAGEMENT_LIGHTWEIGHT_V3: preserve sealed base and ordered update chain.
 function pakkomReleaseBlockV2(html){
@@ -82,7 +82,11 @@ function applyPakkomConfirmedSkuMergeV1(source){
   const key=r.iso+'|'+(r.nmId?'NMID:'+r.nmId:(r.skuKey||'NAME:'+norm(r.sku)));
   if(!rows.has(key)){rows.set(key,r);out.push(r);continue;}
   const base=rows.get(key);
-  for(const field of sumFields)base[field]=(Number(base[field])||0)+(Number(r[field])||0);
+  for(const field of sumFields){
+   const pending=(base.costPending&&base[field]===null)||(r.costPending&&r[field]===null);
+   base[field]=pending?null:(Number(base[field])||0)+(Number(r[field])||0);
+  }
+  if(r.costPending)base.costPending=true;
   if(base.cpoStd==null&&r.cpoStd!=null)base.cpoStd=r.cpoStd;
   if(base.cpoMax==null&&r.cpoMax!=null)base.cpoMax=r.cpoMax;
   if(!base.category&&r.category)base.category=r.category;
@@ -91,8 +95,8 @@ function applyPakkomConfirmedSkuMergeV1(source){
  for(const r of out){
   r.drr=(Number(r.ordersRub)||0)?(Number(r.ads)||0)/(Number(r.ordersRub)||0):null;
   r.cpo=(Number(r.ordersQty)||0)?(Number(r.ads)||0)/(Number(r.ordersQty)||0):((Number(r.ads)||0)>0?null:0);
-  r.roi=(Number(r.cost)||0)?(Number(r.profit)||0)/(Number(r.cost)||0):null;
-  r.profitPerBuyout=(Number(r.buyoutsQty)||0)?(Number(r.profit)||0)/(Number(r.buyoutsQty)||0):null;
+  r.roi=Number.isFinite(r.profit)&&r.cost?r.profit/r.cost:null;
+  r.profitPerBuyout=Number.isFinite(r.profit)&&r.buyoutsQty?r.profit/r.buyoutsQty:null;
  }
  d.daily=out;
  const json=JSON.stringify(d).replace(/</g,'\\u003c');return source.slice(0,a+open.length)+json+source.slice(b);

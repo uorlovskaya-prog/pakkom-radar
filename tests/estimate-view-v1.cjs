@@ -46,7 +46,20 @@ async function main(){
  const opened=block(el('board').srcdoc,'data');assert.equal(opened.estimatesV1,undefined);assert.equal(opened.daily[0].profit,40);assert.equal(opened.daily[0].vat,6);
  assert.equal(opened.daily[0].prelimTotal,null);assert.equal(opened.daily[0].prelimIncomplete,true);assert.equal(opened.daily[0].logistics,3);assert.equal(opened.daily[0].penalties,2);
  assert(!el('board').srcdoc.includes('PAKKOM_ESTIMATE_MOUNT_V1'));assert.equal(el('password').value,'');
- console.log('PASS: archived estimate history, actual encrypted financial login, no active estimate or provisional view');
+ const pendingFields=actualFields.slice();
+ for(const i of [10,11,12,13])pendingFields[i]=null;
+ const pendingUpdate={...actual,id:'synthetic-pending',days:[['2026-11-12',[[0,...pendingFields]],pendingFields]]};
+ const pendingHtml=c.applyPakkomFinancialPeriodV1(frame,pendingUpdate,'owner');
+ const pending=block(pendingHtml,'data'),missing=pending.daily[0];
+ assert.equal(missing.costPending,true);
+ for(const k of ['cost','packing','vat','profit','margin','roi','profitPerBuyout','profitBeforeAdsVat'])assert.equal(missing[k],null,k);
+ assert.equal(pending.business.profit,null);assert.equal(pending.skuTotals.profit,null);
+ assert.equal(missing.payout,80);assert.equal(missing.ads,10);
+ const uiFixture=pendingHtml+'<script>function agg(rows){return {profit:rows.reduce((s,r)=>s+(r.profit||0),0)}}function renderKpis(){}</script>';
+ const privateUi=c.applyPakkomOwnerActualExpensesV1(uiFixture);
+ const fixtureScope={};vm.createContext(fixtureScope);vm.runInContext(scripts(privateUi).at(-1),fixtureScope);
+ assert(Number.isNaN(fixtureScope.agg([missing]).profit));assert.equal(fixtureScope.agg([{profit:42}]).profit,42);
+ console.log('PASS: archived estimate history, actual encrypted financial login, filtered incomplete cost, no active estimate or provisional view');
 
 }
 main().catch(e=>{console.error(e.stack||e);process.exitCode=1;});

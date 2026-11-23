@@ -12,12 +12,19 @@ function applyPakkomFinancialPeriodV1(source, update, expectedAudience) {
  const opFields = ['ordersQty', 'ordersNetRub', 'buyoutsQty', 'salesQty', 'returnsQty', 'ads', 'reportBuyoutsQty'];
  const privateFields = ['revenue', 'wbRealized', 'payout', 'cost', 'packing', 'vat', 'profit', 'prelimCost', 'prelimPacking', 'logistics', 'penalties'];
  const fields = pub ? opFields : opFields.concat(privateFields);
- const optionalEstimates = new Set(['prelimCost','prelimPacking']);
+ const nullable = new Set(['prelimCost','prelimPacking','cost','packing','vat','profit']);
  const rows = [], seen = new Set();
  const last = update.through.split('.').reverse().join('-');
  function date(s) { return new Date(s + 'T00:00:00Z'); }
  const nextDay = date(update.previousFinancialThrough.split('.').reverse().join('-'));
- nextDay.setUTCDate(nextDay.getUTCDate()+1);
+ if (update.revision) {
+  const priorDate=nextDay.toISOString().slice(0,10), oldRows=d.daily.filter(r=>r.iso===priorDate);
+  if (update.revision.priorId!==d.financialPeriodId || update.revision.date!==priorDate || update.revision.rowCount!==oldRows.length || update.revision.sums.length!==fields.length) throw Error('Unexpected report revision');
+  for (let i=0;i<fields.length;i++){
+   const sum=oldRows.reduce((total,r)=>total+(r[fields[i]]??0),0);
+   if(!Number.isFinite(update.revision.sums[i])||Math.abs(sum-update.revision.sums[i])>.011)throw Error('Revision source total mismatch: '+fields[i]);
+  }
+ } else nextDay.setUTCDate(nextDay.getUTCDate()+1);
  for (const [iso, values, check] of update.days) {
   if (iso !== nextDay.toISOString().slice(0,10) || iso > last) throw Error('Gap or overlap in financial period');
   nextDay.setUTCDate(nextDay.getUTCDate()+1);
@@ -25,7 +32,7 @@ function applyPakkomFinancialPeriodV1(source, update, expectedAudience) {
   week.setUTCDate(week.getUTCDate() - (week.getUTCDay()+6)%7);
   const sums = fields.map(()=>0), unknown = new Set();
   for (const item of values) {
-   if (item.length !== 1+fields.length || !Number.isInteger(item[0]) || !item.slice(1).every((value,i)=>Number.isFinite(value)||(value===null&&optionalEstimates.has(fields[i])))) throw Error('Invalid reconciled financial row');
+   if (item.length !== 1+fields.length || !Number.isInteger(item[0]) || !item.slice(1).every((value,i)=>Number.isFinite(value)||(value===null&&nullable.has(fields[i])))) throw Error('Invalid reconciled financial row');
    const c = update.catalog[item[0]];
    if (!c || c.length !== 6) throw Error('Missing reconciled SKU');
    const [sku,nmId,category,subcategory,cpoStd,cpoMax] = c, skuKey = nmId ? 'NMID:'+nmId : 'NAME:'+sku.toLowerCase().trim();
@@ -38,9 +45,13 @@ function applyPakkomFinancialPeriodV1(source, update, expectedAudience) {
    r.cpo=r.ordersQty?r.ads/r.ordersQty:null;
    r.financialComplete=true; r.buyoutsSource='Детализация WB';
    if (!pub) {
-    r.roi=r.cost?r.profit/r.cost:null; r.margin=r.revenue?r.profit/r.revenue:null;
-    r.profitPerBuyout=r.buyoutsQty?r.profit/r.buyoutsQty:null;
-    r.profitBeforeAdsVat=r.payout-r.cost-r.packing;
+    const costMissing=r.cost===null, packingMissing=r.packing===null;
+    r.costPending=costMissing||packingMissing;
+    if ((r.costPending && !r.buyoutsQty) || (r.vat===null)!==costMissing || (r.profit===null)!==r.costPending) throw Error('Missing cost dependency mismatch');
+    r.roi=Number.isFinite(r.profit)&&r.cost?r.profit/r.cost:null; r.margin=Number.isFinite(r.profit)&&r.revenue?r.profit/r.revenue:null;
+    r.profitPerBuyout=Number.isFinite(r.profit)&&r.buyoutsQty?r.profit/r.buyoutsQty:null;
+    r.profitBeforeAdsVat=r.costPending?null:r.payout-r.cost-r.packing;
+    r.cpoStatus=!r.ads?'БЕЗ РЕКЛАМЫ':![r.cpo,r.cpoStd,r.cpoMax].every(Number.isFinite)?'НЕТ НОРМАТИВА':r.cpo<=r.cpoStd?'НОРМА':r.cpo<=r.cpoMax?'КОНТРОЛЬ':'КРИТИЧНО';
     r.prelimIncomplete=r.prelimCost===null||r.prelimPacking===null;
     r.prelimTotal=r.prelimIncomplete?null:r.prelimCost+r.prelimPacking;
    }
@@ -61,10 +72,20 @@ function applyPakkomFinancialPeriodV1(source, update, expectedAudience) {
  }
  const sum=(rs,key)=>rs.reduce((s,r)=>s+Number(r[key]||0),0);
  for (const target of [d.business,d.skuTotals]) if (target) {
-  for (const f of [...fields,'ordersRub','prelimTotal']) if(typeof target[f]==='number') target[f]+=sum(rows,f)-sum(oldRange,f);
+  const known=target.pendingCostSubtotals||{};
+  for (const f of [...fields,'ordersRub','prelimTotal']) {
+   const previous=known[f]??target[f];
+   if(typeof previous!=='number')continue;
+   const total=previous+sum(rows,f)-sum(oldRange,f);
+   if(['cost','packing','vat','profit'].includes(f)&&d.daily.some(r=>r.costPending&&r[f]===null)){
+    known[f]=total;target[f]=null;
+   }else{target[f]=total;delete known[f];}
+  }
+  if(Object.keys(known).length)target.pendingCostSubtotals=known;else delete target.pendingCostSubtotals;
+
   if ('drr' in target) target.drr=target.ordersRub?target.ads/target.ordersRub:null;
-  if ('roi' in target) target.roi=target.cost?target.profit/target.cost:null;
-  if ('margin' in target) target.margin=target.revenue?target.profit/target.revenue:null;
+  if ('roi' in target) target.roi=target.cost&&Number.isFinite(target.profit)?target.profit/target.cost:null;
+  if ('margin' in target) target.margin=target.revenue&&Number.isFinite(target.profit)?target.profit/target.revenue:null;
   target.financialThrough=update.through;
  }
  d.through=update.through;d.financialThrough=update.through;d.financialPeriodId=update.id;
@@ -114,13 +135,24 @@ function applyPakkomOwnerActualExpensesV1(source) {
  const marker='function renderKpis(){';
  if(!source.includes(marker)||!source.includes('"expensesFrom"'))return source;
  const render=String.raw`function renderKpis(){
-  renderOriginalPakkomKpisV1();
-  const kpis=document.querySelector('#weekly .kpis, #weekly #kpis, #kpis');
+  renderOriginalPakkomKpisV1();renderPakkomActualCostNote('#weekly .kpis, #weekly #kpis, #kpis',false);
+ }
+ function renderPakkomActualCostNote(selector,daily){
+  const kpis=document.querySelector(selector);
   if(!kpis||typeof getGroups!=='function')return;
-  let line=kpis.parentElement.querySelector('[data-pakkom-actual-expenses]');
+  const lineKey=daily?'daily':'weekly';
+  let line=kpis.parentElement.querySelector('[data-pakkom-actual-expenses="'+lineKey+'"]');
   if(line)line.remove();
-  const visible=getGroups().flatMap(g=>Array.isArray(g.rows)?g.rows:[]).filter(r=>r.iso>=state.from&&r.iso<=state.to);
+  const selection=daily&&typeof managementDailyScopeV9==='function'?groups(managementDailyScopeV9()).filter(passes):getGroups();
+  const visible=selection.flatMap(g=>Array.isArray(g.rows)?g.rows:[]);
   const notes=[];
+  const pending=visible.filter(r=>r.costPending);
+  if(pending.length) {
+   const products=new Map();
+   for(const row of pending){if(!products.has(row.sku))products.set(row.sku,new Set());products.get(row.sku).add(row.date);}
+   const detail=Array.from(products,([name,dates])=>name+' ('+[...dates].sort().join(', ')+')').join('; ');
+   notes.push('ЧП за выбранный период ожидает себестоимости. Не хватает ставок: '+detail+'.');
+  }
   const fmt=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
   const total=key=>fmt(visible.reduce((s,r)=>s+r[key],0));
   if(visible.length&&state.from>=DATA.expensesFrom&&state.to<=DATA.financialThrough.split('.').reverse().join('-')&&visible.every(r=>Number.isFinite(r.logistics)&&Number.isFinite(r.penalties))){
@@ -139,10 +171,27 @@ function applyPakkomOwnerActualExpensesV1(source) {
    notes.push('Товары без полной ставки закупки и комплектации: '+missing.map(r=>r.sku+' ('+r.ordersQty+' шт.)').join(', ')+'.');
   }
   if(!notes.length)return;
-  line=document.createElement('p');line.className='hint';line.setAttribute('data-pakkom-actual-expenses','1');
+  line=document.createElement('p');line.className='hint';line.setAttribute('data-pakkom-actual-expenses',lineKey);
   line.textContent=notes.join(' ');
   kpis.after(line);
  }
  function renderOriginalPakkomKpisV1(){`;
- return source.replace(marker,()=>render);
+ let html=source.replace(marker,()=>render);
+ html=html.replace('function renderDaily(){',()=>"function renderDaily(){renderPakkomUnmarkedDaily();renderPakkomActualCostNote('#dailyKpis',true);}function renderPakkomUnmarkedDaily(){");
+ if (!source.includes('"costPending":true'))return html;
+ const anchor='function agg(rows){';
+ if(html.split(anchor).length!==2)throw Error('Unrecognized owner aggregation function');
+ const aggregate=String.raw`function agg(rows){
+  const totals=pakkomKnownFinancialAgg(rows);
+  const missing=rows.filter(r=>r.costPending);
+  if(missing.length){
+   for(const key of ['cost','packing','vat'])if(missing.some(r=>r[key]===null))totals[key]=NaN;
+   for(const key of ['profit','profitBeforeAdsVat','profitAfterAds','profitPerBuyout','margin','roi'])totals[key]=NaN;
+  }
+  return totals;
+ }
+ function pakkomKnownFinancialAgg(rows){`;
+ html=html.replace(anchor,()=>aggregate);
+ html=html.replaceAll('money(DATA.business.profit-DATA.skuTotals.profit)','money(Number.isFinite(DATA.business.profit)&&Number.isFinite(DATA.skuTotals.profit)?DATA.business.profit-DATA.skuTotals.profit:null)');
+ return html;
 }
