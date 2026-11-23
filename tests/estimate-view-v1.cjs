@@ -4,6 +4,7 @@ const {webcrypto,createHash}=require('node:crypto'),{gzipSync}=require('node:zli
 const {assemble,block,scripts}=require('./lightweight-loaders-v2.cjs');
 const {expandPakkomEstimateV1:expand,applyPakkomEstimateDataV1:apply,applyPakkomEstimateViewV1:view}=require('../estimate-view-v1.js');
 async function main(){
+ require('./owner-weeks-v1.cjs')();
  const radar=await assemble('index.html'),owner=await assemble('management.html'),data=block(radar.html,'data');
  assert(!data.estimatesV1);
  const archived=JSON.parse(fs.readFileSync('data/radar-estimates-20261115.json','utf8'));
