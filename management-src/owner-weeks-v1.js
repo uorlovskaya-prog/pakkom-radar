@@ -70,6 +70,34 @@ function applyPakkomOwnerWeeksV1(source) {
  }
 
  function pakkomProjectFinancial(from,to){
+  const weekly=DATA.novemberWeekExpenses;
+  if(weekly){
+   // Complete November week blocks are authoritative; a partial older week has no daily cost allocation.
+   if(from<weekly.scopeFrom||to>'2026-11-30'||from>to)return null;
+   const result={penalties:0,logistics:0,covered:0,missing:0,profit:0,net:null};
+   let baseComplete=true;
+   const daily=DATA.projectExpenses?.days||{};
+   for(let dt=from;dt<=to;){
+    const block=weekly.weeks.find(w=>w.from===dt&&w.to<=to);
+    if(block){
+     result.penalties+=block.penalties;result.logistics+=block.logistics;result.profit+=block.profit;
+     for(let d=block.from;d<=block.to;d=pakkomWeekShift(d,1))result.covered++;
+     dt=pakkomWeekShift(block.to,1);continue;
+    }
+    const e=daily[dt];
+    if(Array.isArray(e)&&e.length===2&&e.every(Number.isFinite)){
+     result.penalties+=e[0];result.logistics+=e[1];result.covered++;
+    }else result.missing++;
+    const rs=DATA.daily.filter(r=>r.iso===dt);
+    if(!rs.length||rs.some(r=>!Number.isFinite(r.profit)))baseComplete=false;
+    else result.profit+=rs.reduce((sum,r)=>sum+r.profit,0);
+    dt=pakkomWeekShift(dt,1);
+   }
+   if(!baseComplete)result.profit=null;
+   if(!result.missing&&baseComplete)result.net=result.profit-result.penalties-result.logistics;
+   if(!result.covered){result.penalties=null;result.logistics=null;}
+   return result;
+  }
   const expenses=DATA.projectExpenses?.days;
   if(!expenses)return null;
   const result={penalties:0,logistics:0,covered:0,missing:0,profit:null,net:null};
@@ -91,15 +119,22 @@ function applyPakkomOwnerWeeksV1(source) {
   return result;
  }
  function pakkomProjectExpenseSummary(gridId,grid,from,to,comparable){
+  const weekly=DATA.novemberWeekExpenses;
   const p=pakkomProjectFinancial(from,to);
-  if(!p)return;
-  const previous=comparable?pakkomProjectFinancial(pakkomWeekShift(from,-7),pakkomWeekShift(to,-7)):null;
-  const delta=pakkomDifference(p.net,previous?.net);
+  const monthEnd=weekly?(pakkomWeekCalendar.at(-1)<'2026-11-30'?pakkomWeekCalendar.at(-1):'2026-11-30'):null;
+  const month=weekly?pakkomProjectFinancial(weekly.scopeFrom,monthEnd):null;
+  if(!p&&!month)return;
+  const previous=comparable&&p?pakkomProjectFinancial(pakkomWeekShift(from,-7),pakkomWeekShift(to,-7)):null;
+  const delta=pakkomDifference(p?.net,previous?.net);
   const old=grid.parentElement?.querySelector('[data-pakkom-project-expenses="'+gridId+'"]');
   if(old)old.remove();
   const el=document.createElement('div');el.className='project-expenses-summary';el.setAttribute('data-pakkom-project-expenses',gridId);
   const part=(label,n,tone,positive=false)=>'<div><span>'+label+'</span><b data-owner-tone="'+pakkomTone(tone)+'">'+pakkomAmount(n,positive)+'</b></div>';
-  el.innerHTML='<strong>Чистая прибыль проекта за выбранный период</strong><div class="expense-grid">'+part('ЧП до штрафов и логистики',p.profit,p.profit,true)+part('Штрафы нетто · AO',p.penalties,p.penalties===null?null:-p.penalties)+part('Логистика нетто · AK',p.logistics,p.logistics===null?null:-p.logistics)+part('ИТОГОВАЯ ЧП',p.net,p.net,true)+'</div><small>Проект целиком, без распределения расходов по SKU. BF не учитывается. '+(p.missing?'Расходы сверены за '+p.covered+' дн.; не подтверждены за '+p.missing+' дн. Итоговая ЧП не закрыта.': 'Все дни периода сверены по AK и AO.')+(Number.isFinite(delta)?' · ЧП к сопоставимому периоду прошлой недели '+pakkomChange(delta,'profit'):'')+'</small>';
+  const block=(title,m,change)=>'<strong>'+title+'</strong><div class="expense-grid">'+part('ЧП до штрафов и логистики',m.profit,m.profit,true)+part('Штрафы нетто · AO',m.penalties,m.penalties===null?null:-m.penalties)+part('Логистика нетто · AK',m.logistics,m.logistics===null?null:-m.logistics)+part('ИТОГОВАЯ ЧП',m.net,m.net,true)+'</div><small>Проект целиком, без распределения на SKU. BF не учитывается. '+(m.missing?'Расходы подтверждены за '+m.covered+' дн.; не закрыты за '+m.missing+' дн. Недельные суммы не распределяются по дням.':'Все расходы периода подтверждены.')+(Number.isFinite(change)?' · ЧП к сопоставимому периоду прошлой недели '+pakkomChange(change,'profit'):'')+'</small>';
+  const dateLabel=s=>s.slice(8)+'.'+s.slice(5,7);
+  const selectedTitle='Чистая прибыль проекта · '+dateLabel(from)+'–'+dateLabel(to);
+  const same=weekly&&from===weekly.scopeFrom&&to===monthEnd;
+  el.innerHTML=(month?block('НОЯБРЬ · 01–'+monthEnd.slice(8)+'.11.2026',month,null):'')+(p&&!same?(month?'<div style="height:12px"></div>':'')+block(selectedTitle,p,delta):'');
   grid.after(el);
  }
  function pakkomDecorateKpis(gridId,daily){
@@ -146,7 +181,7 @@ function applyPakkomOwnerWeeksV1(source) {
    line.innerHTML=(metric==='ordersQty'?'Заказы, шт. · ':'')+period+' '+pakkomChange(delta,metric);
    card.append(line);
   }
-  pakkomProjectExpenseSummary(gridId,grid,from,to,comparable);
+  if(!daily)pakkomProjectExpenseSummary(gridId,grid,from,to,comparable);
  }
  function renderWeeks(){
   const grid=document.getElementById('weekGrid');
@@ -166,16 +201,17 @@ function applyPakkomOwnerWeeksV1(source) {
   let cards='';
   for(let i=0;i<6;i++){
    const monday=pakkomWeekShift(pakkomWeekWindowEnd,-7*i),sunday=pakkomWeekShift(monday,6);
-   const from=monday<first?first:monday,to=sunday>last?last:sunday;
+   const novemberStart=DATA.novemberWeekExpenses?.scopeFrom;
+   const from=novemberStart&&monday<novemberStart&&sunday>=novemberStart?novemberStart:monday<first?first:monday,to=sunday>last?last:sunday;
    if(from>to||sunday<first)continue;
    const s=measure(from,to),lastWeek=measure(pakkomWeekShift(from,-7),pakkomWeekShift(to,-7));
    const active=state.from===from&&state.to===to||(!state.from&&state.week===monday);
-   const title=label(from)+'–'+label(to);
+   const title=from===to?label(from):label(from)+'–'+label(to);
    cards+='<button type="button" class="owner-week" data-week="'+monday+'" data-from="'+from+'" data-to="'+to+'" aria-pressed="'+active+'"><strong>'+title+'</strong>';
    if(s){
     const cpo=pakkomCpo(s),cpoDelta=pakkomDifference(cpo,pakkomCpo(lastWeek));
     const p=pakkomProjectFinancial(from,to),prevProject=p?pakkomProjectFinancial(pakkomWeekShift(from,-7),pakkomWeekShift(to,-7)):null;
-    const finance=p?metric('ЧП итоговая · проект',pakkomValue(pakkomAmount(p.net,true),p.net,'profit'))+metric('ЧП до расходов',pakkomValue(pakkomAmount(p.profit,true),p.profit,'base-profit'))+metric('Штрафы нетто',pakkomValue(pakkomAmount(p.penalties),p.penalties===null?null:-p.penalties,'penalties'))+metric('Логистика нетто',pakkomValue(pakkomAmount(p.logistics),p.logistics===null?null:-p.logistics,'logistics')):metric('ЧП после НДС',pakkomValue(pakkomAmount(s.profit,true),s.profit,'profit'));
+    const finance=p?metric('ЧП итоговая · проект',pakkomValue(pakkomAmount(p.net,true),p.net,'profit'))+metric('ЧП до расходов · проект',pakkomValue(pakkomAmount(p.profit,true),p.profit,'base-profit'))+metric('Штрафы нетто',pakkomValue(pakkomAmount(p.penalties),p.penalties===null?null:-p.penalties,'penalties'))+metric('Логистика нетто',pakkomValue(pakkomAmount(p.logistics),p.logistics===null?null:-p.logistics,'logistics')):metric('ЧП после НДС',pakkomValue(pakkomAmount(s.profit,true),s.profit,'profit'));
     cards+='<dl>'+finance+metric('Заказы, шт.',num(s.ordersQty))+metric('Сумма заказов',money(s.ordersRub))+metric('Реклама',money(s.ads))+metric('CPO',pakkomValue(pakkomAmount(cpo),cpoDelta===null?null:-cpoDelta,'cpo'))+'</dl>';
     const basis=from!==monday||to!==sunday?'К тем же дням прошлой недели':'К предыдущей неделе';
     cards+='<small>'+basis+' · ЧП '+pakkomChange(pakkomDifference(p?p.net:s.profit,p?prevProject?.net:lastWeek?.profit),'profit')+' · заказы '+pakkomChange(pakkomDifference(s.ordersQty,lastWeek?.ordersQty),'ordersQty')+' · CPO '+pakkomChange(cpoDelta,'cpo')+' · реклама '+pakkomChange(pakkomDifference(s.ads,lastWeek?.ads),'ads')+'</small>';
@@ -230,4 +266,36 @@ function applyPakkomCostedOwnerPeriodV1(source,update){
  const data=JSON.parse(html.slice(a+open.length,b));
  data.projectExpenses=e;
  return html.slice(0,a+open.length)+JSON.stringify(data).replace(/</g,'\\u003c')+html.slice(b);
+}
+
+/* A supplementary sealed weekly register; never edit SKU rows or distribute historical expenses. */
+function applyPakkomNovemberWeeksV1(source,update){
+ const open='<script id="data" type="application/json">',close='</scr'+'ipt>';
+ const a=source.indexOf(open),b=source.indexOf(close,a+open.length);
+ if(a<0||b<0)throw Error('Missing owner data');
+ const data=JSON.parse(source.slice(a+open.length,b));
+ if(update.schema!=='pakkom-november-week-expenses-v1'||update.expectedThrough!==data.through||update.through!==data.through||data.financialThrough!==data.through)throw Error('Unexpected November expense register date');
+ if(update.scopeFrom!=='2026-11-01'||update.scopeTo!==data.through.split('.').reverse().join('-')||update.scopeTo<'2026-11-01'||update.scopeTo>'2026-11-30'||JSON.stringify(update.columns)!=='["AO","AK"]'||JSON.stringify(update.excluded)!=='["BF"]'||!Array.isArray(update.weeks)||!update.weeks.length)throw Error('Invalid November expense scope');
+ if(data.novemberWeekExpenses){if(data.novemberWeekExpenses.id===update.id)return source;throw Error('Unexpected duplicate November weekly expense register');}
+ const next=s=>{const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)};
+ let cursor=update.scopeFrom;
+ for(const w of update.weeks){
+  if(w.from!==cursor||w.to<w.from||w.to>update.scopeTo||![w.profit,w.penalties,w.logistics].every(Number.isFinite)||typeof w.source!=='string')throw Error('Invalid November week');
+  const d=new Date(w.from+'T00:00:00Z'),sunday=new Date(d);
+  sunday.setUTCDate(d.getUTCDate()+(7-d.getUTCDay())%7);
+  const last=sunday.toISOString().slice(0,10);
+  if(w.to!==(last>update.scopeTo?update.scopeTo:last))throw Error('Incorrect November week boundary');
+  let p=0,l=0,covered=0,days=0;
+  for(let day=w.from;day<=w.to;day=next(day)){
+   days++;const e=data.projectExpenses?.days?.[day];
+   if(Array.isArray(e)&&e.length===2&&e.every(Number.isFinite)){p+=e[0];l+=e[1];covered++;}
+  }
+  if(covered&&covered!==days)throw Error('Overlapping partial expense source');
+  if(covered===days&&(Math.abs(p-w.penalties)>.011||Math.abs(l-w.logistics)>.011))throw Error('Weekly and daily expense source mismatch');
+  if(!covered&&!w.source.startsWith('weekly:'))throw Error('Unconfirmed weekly source');
+  cursor=next(w.to);
+ }
+ if(cursor!==next(update.scopeTo))throw Error('Incomplete November weekly coverage');
+ data.novemberWeekExpenses=update;
+ return source.slice(0,a+open.length)+JSON.stringify(data).replace(/</g,'\\u003c')+source.slice(b);
 }

@@ -84,3 +84,26 @@ module.exports=function(){
  for(const f of [11,12,13,14]){const row=raw.slice();row[f]=null;assert.throws(()=>c.applyPakkomCostedOwnerPeriodV1('',{days:[['sample',[row],[]]]}),/остановлен/);}
  const guard=spawnSync('python3',['tests/validate-owner-release.py'],{encoding:'utf8'});assert.equal(guard.status,0,guard.stderr);
 };
+
+// Supplementary November totals do not mutate the underlying financial rows.
+module.exports.november=function(){
+ const code=fs.readFileSync('management-src/owner-weeks-v1.js','utf8'), c={};
+ vm.createContext(c);vm.runInContext(code,c);
+ const from='2026-11-01',to='2026-11-08',through='08.11.2026';
+ const date=i=>'2026-11-'+String(i).padStart(2,'0');
+ const daily=Array.from({length:8},(_,i)=>({iso:date(i+1),profit:100,sku:'sample'}));
+ const data={through,financialThrough:through,daily,projectExpenses:{days:{}}};
+ const input='<head></head><script id="data" type="application/json">'+JSON.stringify(data)+'</script><script>function renderWeeks(){}</script>';
+ const update={schema:'pakkom-november-week-expenses-v1',id:'synthetic',expectedThrough:through,through,columns:['AO','AK'],excluded:['BF'],scopeFrom:from,scopeTo:to,weeks:[{from,to:from,profit:100,penalties:1,logistics:2,source:'weekly:test'},{from:date(2),to,profit:700,penalties:7,logistics:14,source:'weekly:test'}]};
+ const out=c.applyPakkomNovemberWeeksV1(input,update);
+ assert.equal(c.applyPakkomNovemberWeeksV1(out,update),out);
+ const m=JSON.parse(out.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+ assert.deepEqual(m.daily,daily);assert.deepEqual(m.projectExpenses,data.projectExpenses);
+ assert.throws(()=>c.applyPakkomNovemberWeeksV1(input,{...update,weeks:update.weeks.slice(1)}));
+ c.DATA=m; const patched=c.applyPakkomOwnerWeeksV1('<head></head><script>function renderWeeks(){}</script>');
+ vm.runInContext(patched.match(/<script>([\s\S]*?)<\/script>/)[1],c);
+ assert.equal(c.pakkomProjectFinancial(from,to).net,776);
+ assert.equal(c.pakkomProjectFinancial(date(2),to).net,679);
+ assert.equal(c.pakkomProjectFinancial(date(2),date(3)).net,null);
+ assert.equal(c.pakkomProjectFinancial('2026-10-01','2026-10-31'),null);
+};
