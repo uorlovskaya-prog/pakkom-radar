@@ -107,3 +107,34 @@ module.exports.november=function(){
  assert.equal(c.pakkomProjectFinancial(date(2),date(3)).net,null);
  assert.equal(c.pakkomProjectFinancial('2026-10-01','2026-10-31'),null);
 };
+
+
+// Profit strip: independent period selector; never imply that unverified expenses are zero.
+module.exports.profitStrip=function(){
+ const code=fs.readFileSync('management-src/owner-weeks-v1.js','utf8'),c={};
+ vm.createContext(c);vm.runInContext(code,c);
+ const day=i=>'2026-11-'+String(i).padStart(2,'0');
+ const daily=[{iso:'2026-10-31',profit:200},...Array.from({length:25},(_,i)=>({iso:day(i+1),profit:100}))];
+ c.DATA={daily,business:{profit:2700},novemberWeekExpenses:{scopeFrom:day(1),weeks:[[1,1],[2,8],[9,15],[16,22],[23,25]].map(([a,b])=>({from:day(a),to:day(b),profit:(b-a+1)*100,penalties:b-a+1,logistics:(b-a+1)*2}))},projectExpenses:{days:Object.fromEntries(Array.from({length:17},(_,i)=>[day(i+9),[1,2]]))}};
+ c.state={from:day(23),to:day(25)};
+ const before=JSON.stringify(c.DATA);
+ const patched=c.applyPakkomOwnerWeeksV1('<head></head><script>function renderWeeks(){}</script>');
+ vm.runInContext(patched.match(/<script>([\s\S]*?)<\/script>/)[1],c);
+ const month=c.pakkomProfitSummaryModel('month'),all=c.pakkomProfitSummaryModel('project'),selected=c.pakkomProfitSummaryModel('selected');
+ assert.equal(month.net,2425);assert.equal(month.penalties,25);assert.equal(month.logistics,50);assert.equal(month.netLabel,'Итоговая ЧП');
+ assert.equal(all.profit,2700);assert.equal(all.net,2625);assert.equal(all.netLabel,'ЧП после учтённых');assert(all.note.includes('25 из 26'));
+ assert.equal(selected.net,291);
+ vm.runInContext("pakkomProfitFrom='2026-11-03';pakkomProfitTo='2026-11-05'",c);
+ assert.equal(c.pakkomProfitSummaryModel('custom').net,null);
+ vm.runInContext("pakkomProfitFrom='2026-11-05';pakkomProfitTo='2026-11-03'",c);
+ assert(c.pakkomProfitSummaryModel('custom').error);
+ assert.equal(JSON.stringify(c.DATA),before);assert.deepEqual(c.state,{from:day(23),to:day(25)});
+ // Test precisely targeted hiding: help disappears, actual week data stays untouched.
+ const details={hidden:false,style:{setProperty(){}}};
+ const help={textContent:'Как определяются заказы?',closest:s=>s==='details'?details:null};
+ const orders={textContent:'Заказы, шт.',hidden:false};
+ c.document={querySelectorAll:()=>[help,orders]};
+ c.pakkomHideOrderExplanation();assert.equal(details.hidden,true);assert.equal(orders.hidden,false);
+ assert(patched.includes('grid.before(el)'));assert(!patched.includes('grid.after(el)'));
+ console.log('PASS: independent compact profit strip, monthly/project/custom periods, expense coverage, targeted order help removal');
+};

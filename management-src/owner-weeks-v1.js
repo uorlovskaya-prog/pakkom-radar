@@ -16,11 +16,21 @@ function applyPakkomOwnerWeeksV1(source) {
  [data-owner-tone="negative"]{color:#ff9a9e!important}
  .kpi .v[data-owner-tone="neutral"]{color:var(--tx,inherit)!important}
  .owner-period-change{display:block;font-size:12px;line-height:1.4;margin-top:4px;color:var(--mut,#8fa2bc)}
- .project-expenses-summary{margin:10px 0;padding:12px;border:1px solid var(--line,var(--bd,#263b58));border-radius:10px;background:var(--card,var(--p2,#13223a))}
- .project-expenses-summary .expense-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:8px}
- .project-expenses-summary .expense-grid span{display:block;font-size:12px;color:var(--mut,#8fa2bc)}
- .project-expenses-summary .expense-grid b{display:block;font-size:19px;margin-top:3px;font-variant-numeric-nums:tabular-nums}
- .project-expenses-summary small{display:block;margin-top:8px;color:var(--mut,#8fa2bc)}
+ .pakkom-week-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;margin:0 0 8px}
+ .pakkom-week-heading>h2,.pakkom-week-heading>h3,.pakkom-week-heading>h4{margin:0}
+ .project-expenses-summary{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px 13px;margin:0 0 7px;padding:6px 9px;border:1px solid var(--line,var(--bd,#263b58));border-radius:7px;background:var(--card,var(--p2,#13223a));font-size:12px;line-height:1.25;max-width:100%;box-sizing:border-box;min-width:0}
+ .pakkom-week-heading>.project-expenses-summary{margin:0;flex:0 1 auto}
+ .project-expenses-summary label,.project-expenses-summary .expense-cell{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+ .project-expenses-summary select,.project-expenses-summary input{font:inherit;color:var(--tx,inherit);background:var(--p2,#13223a);border:1px solid var(--line,var(--bd,#263b58));border-radius:4px;padding:3px 5px;min-width:0;width:auto;height:auto;box-sizing:border-box}
+ .project-expenses-summary .expense-dates{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+ .project-expenses-summary .expense-dates[hidden],.project-expenses-summary [hidden]{display:none!important}
+ .project-expenses-summary .expense-label{color:var(--mut,#8fa2bc)}
+ .project-expenses-summary .expense-cell b{font-size:13px;font-variant-numeric:tabular-nums;font-weight:650}
+ .project-expenses-summary .expense-net{padding-left:8px;border-left:1px solid var(--line,var(--bd,#263b58))}
+ .project-expenses-summary .expense-net b{font-size:14px}
+ .project-expenses-summary .expense-note{color:var(--mut,#8fa2bc);font-size:11px;white-space:normal;max-width:100%}
+ .project-expenses-summary .expense-note.error{color:#ff9a9e}
+ @media(max-width:800px){.project-expenses-summary{justify-content:flex-start;gap:6px 10px}.project-expenses-summary .expense-note{flex-basis:100%}.pakkom-week-heading>.project-expenses-summary{flex:1 1 100%}}
  #weekGrid .owner-week small{display:block;color:var(--mut,#546477);line-height:1.3;margin-top:5px}
  </style>`;
  const render=String.raw`/* PAKKOM_OWNER_WEEKS_V1 */
@@ -118,24 +128,126 @@ function applyPakkomOwnerWeeksV1(source) {
   if(!result.covered){result.penalties=null;result.logistics=null;}
   return result;
  }
- function pakkomProjectExpenseSummary(gridId,grid,from,to,comparable){
-  const weekly=DATA.novemberWeekExpenses;
-  const p=pakkomProjectFinancial(from,to);
-  const monthEnd=weekly?(pakkomWeekCalendar.at(-1)<'2026-11-30'?pakkomWeekCalendar.at(-1):'2026-11-30'):null;
-  const month=weekly?pakkomProjectFinancial(weekly.scopeFrom,monthEnd):null;
-  if(!p&&!month)return;
-  const previous=comparable&&p?pakkomProjectFinancial(pakkomWeekShift(from,-7),pakkomWeekShift(to,-7)):null;
-  const delta=pakkomDifference(p?.net,previous?.net);
-  const old=grid.parentElement?.querySelector('[data-pakkom-project-expenses="'+gridId+'"]');
-  if(old)old.remove();
-  const el=document.createElement('div');el.className='project-expenses-summary';el.setAttribute('data-pakkom-project-expenses',gridId);
-  const part=(label,n,tone,positive=false)=>'<div><span>'+label+'</span><b data-owner-tone="'+pakkomTone(tone)+'">'+pakkomAmount(n,positive)+'</b></div>';
-  const block=(title,m,change)=>'<strong>'+title+'</strong><div class="expense-grid">'+part('ЧП до штрафов и логистики',m.profit,m.profit,true)+part('Штрафы нетто · AO',m.penalties,m.penalties===null?null:-m.penalties)+part('Логистика нетто · AK',m.logistics,m.logistics===null?null:-m.logistics)+part('ИТОГОВАЯ ЧП',m.net,m.net,true)+'</div><small>Проект целиком, без распределения на SKU. BF не учитывается. '+(m.missing?'Расходы подтверждены за '+m.covered+' дн.; не закрыты за '+m.missing+' дн. Недельные суммы не распределяются по дням.':'Все расходы периода подтверждены.')+(Number.isFinite(change)?' · ЧП к сопоставимому периоду прошлой недели '+pakkomChange(change,'profit'):'')+'</small>';
-  const dateLabel=s=>s.slice(8)+'.'+s.slice(5,7);
-  const selectedTitle='Чистая прибыль проекта · '+dateLabel(from)+'–'+dateLabel(to);
-  const same=weekly&&from===weekly.scopeFrom&&to===monthEnd;
-  el.innerHTML=(month?block('НОЯБРЬ · 01–'+monthEnd.slice(8)+'.11.2026',month,null):'')+(p&&!same?(month?'<div style="height:12px"></div>':'')+block(selectedTitle,p,delta):'');
-  grid.after(el);
+ function pakkomProfitWindow(from,to){
+  const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
+  const valid=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
+  if(!valid(from)||!valid(to)||from>to||from<first||to>last)return null;
+  const result={profit:0,penalties:0,logistics:0,covered:0,missing:0,net:null,knownNet:null};
+  const weekly=DATA.novemberWeekExpenses,scope=weekly?.scopeFrom;
+  // Expenses remain at project/week level. Never allocate a partial historical weekly charge.
+  const byDate=new Map();
+  for(const r of DATA.daily){
+   if(r.iso<from||r.iso>to)continue;
+   if(!byDate.has(r.iso))byDate.set(r.iso,{profit:0,valid:true});
+   const d=byDate.get(r.iso);if(!Number.isFinite(r.profit)||r.costPending)d.valid=false;else d.profit+=r.profit;
+  }
+  let baseComplete=true;
+  for(let dt=from;dt<=to;){
+   const block=weekly?.weeks.find(w=>w.from===dt&&w.to<=to);
+   if(block){
+    result.profit+=block.profit;result.penalties+=block.penalties;result.logistics+=block.logistics;
+    for(let d=block.from;d<=block.to;d=pakkomWeekShift(d,1))result.covered++;
+    dt=pakkomWeekShift(block.to,1);continue;
+   }
+   const d=byDate.get(dt);
+   if(!d?.valid)baseComplete=false;else result.profit+=d.profit;
+   // Keep the previously approved November-only expense scope.
+   const expense=(!scope||dt>=scope&&dt.slice(0,7)===scope.slice(0,7))?DATA.projectExpenses?.days?.[dt]:null;
+   if(Array.isArray(expense)&&expense.length===2&&expense.every(Number.isFinite)){
+    result.penalties+=expense[0];result.logistics+=expense[1];result.covered++;
+   }else result.missing++;
+   dt=pakkomWeekShift(dt,1);
+  }
+  // The existing whole-business control total is authoritative for the full available project history.
+  const whole=from===first&&to===last;
+  if(whole&&Number.isFinite(DATA.business?.profit)&&!DATA.daily.some(r=>r.costPending))result.profit=DATA.business.profit;
+  else if(!baseComplete)result.profit=null;
+  if(!result.covered){result.penalties=null;result.logistics=null;}
+  if(Number.isFinite(result.profit)&&result.covered){
+   result.knownNet=result.profit-result.penalties-result.logistics;
+   if(!result.missing)result.net=result.knownNet;
+  }
+  return result;
+ }
+ let pakkomProfitMode='month',pakkomProfitFrom='',pakkomProfitTo='';
+ function pakkomProfitRange(mode){
+  const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
+  if(mode==='project')return [first,last];
+  if(mode==='selected')return [state.from||first,state.to||last];
+  if(mode==='custom')return [pakkomProfitFrom,pakkomProfitTo];
+  const from=last.slice(0,7)+'-01';return [from<first?first:from,last];
+ }
+ function pakkomProfitSummaryModel(mode){
+  const [from,to]=pakkomProfitRange(mode),p=pakkomProfitWindow(from,to);
+  if(!p)return {from,to,error:'Укажи корректный период в пределах отчёта.'};
+  const full=p.missing===0,known=p.covered>0;
+  return {from,to,profit:p.profit,penalties:p.penalties,logistics:p.logistics,net:full?p.net:p.knownNet,
+   netLabel:full?'Итоговая ЧП':known?'ЧП после учтённых':'Итоговая ЧП',
+   note:full?'':known?'Расходы учтены за '+p.covered+' из '+(p.covered+p.missing)+' дн.':'Расходы за этот период не подтверждены.'};
+ }
+ function pakkomHideOrderExplanationIfAvailable(){if(typeof document.querySelectorAll==='function')pakkomHideOrderExplanation();}
+ function pakkomHideOrderExplanation(){
+  const title=t=>/^как\s+(?:определяются|считаются|рассчитываются)\s+заказы\s*[?!.:]?$/i.test(String(t||'').replace(/\s+/g,' ').trim());
+  const hide=node=>{if(node){node.hidden=true;node.style?.setProperty?.('display','none','important');}};
+  for(const node of document.querySelectorAll('summary,h2,h3,h4,h5,p,div,span,strong,b,button,a')){
+   if(!title(node.textContent))continue;
+   const details=node.closest?.('details');
+   if(details){hide(details);continue;}
+   const controlled=node.getAttribute?.('aria-controls');if(controlled)hide(document.getElementById(controlled));
+   const own=node.closest?.('.hint,.note,.tech-note,.technical-note,.methodology,.order-explanation,.orders-explanation');
+   if(own&&!own.querySelector('input,select,table,#weekGrid,#kpis,.kpi,canvas,svg')){hide(own);continue;}
+   const p=node.parentElement;
+   const headings=p?[...p.querySelectorAll('h1,h2,h3,h4,h5,h6')]:[];
+   if(p&&['DIV','ASIDE','SECTION','ARTICLE'].includes(p.tagName)&&p.children.length<=8&&p.textContent.length<2500&&headings.every(h=>h===node)&&!p.querySelector('input,select,button,table,#weekGrid,#kpis,.kpi,canvas,svg')){
+    hide(p);
+   }else hide(node);
+  }
+ }
+ function pakkomMountProfitStrip(grid){
+  // No document in historical headless tests: leave the six-week renderer intact.
+  if(!document.createElement||!grid.parentElement)return;
+  pakkomHideOrderExplanation();
+  const old=document.querySelectorAll('[data-pakkom-project-expenses]:not([data-pakkom-project-expenses="weekly-top"])');
+  for(const node of old)node.remove();
+  let el=document.getElementById('pakkomProfitStrip');
+  if(!el){
+   el=document.createElement('div');el.id='pakkomProfitStrip';el.className='project-expenses-summary';el.setAttribute('data-pakkom-project-expenses','weekly-top');
+   el.innerHTML='<label><span class="expense-label">ЧП проекта</span><select aria-label="Период прибыли" data-profit-mode><option value="month">Месяц</option><option value="project">С начала проекта</option><option value="selected">Выбранный период</option><option value="custom">Свои даты</option></select></label><span class="expense-dates" data-profit-dates hidden><input type="date" aria-label="Начало периода прибыли" data-profit-from><span>—</span><input type="date" aria-label="Конец периода прибыли" data-profit-to></span><span class="expense-label" data-profit-period></span><span class="expense-cell"><span class="expense-label">ЧП до расходов</span><b data-profit-value="profit"></b></span><span class="expense-cell"><span class="expense-label">Штрафы</span><b data-profit-value="penalties"></b></span><span class="expense-cell"><span class="expense-label">Логистика</span><b data-profit-value="logistics"></b></span><span class="expense-cell expense-net"><span class="expense-label" data-profit-net-label>Итоговая ЧП</span><b data-profit-value="net"></b></span><span class="expense-note" data-profit-note role="status" aria-live="polite" hidden></span>';
+   const heading=[...grid.parentElement.children].find(n=>n!==grid&&/^сводка по неделям\s*$/i.test(n.textContent.trim()));
+   if(heading&&/^H[2-6]$/.test(heading.tagName)){
+    const header=document.createElement('div');header.className='pakkom-week-heading';
+    heading.before(header);header.append(heading,el);
+   }else{
+    // Prefer the existing heading's free right-hand space; fallback immediately above the cards.
+    grid.before(el);
+   }
+   const mode=el.querySelector('[data-profit-mode]'),f=el.querySelector('[data-profit-from]'),t=el.querySelector('[data-profit-to]');
+   for(const input of [f,t]){input.min=pakkomWeekCalendar[0];input.max=pakkomWeekCalendar.at(-1);}
+   mode.onchange=()=>{
+    const prior=pakkomProfitRange(pakkomProfitMode);
+    pakkomProfitMode=mode.value;
+    if(pakkomProfitMode==='custom'&&(!pakkomProfitFrom||!pakkomProfitTo)){[pakkomProfitFrom,pakkomProfitTo]=prior;}
+    pakkomUpdateProfitStrip(el);
+   };
+   f.onchange=()=>{pakkomProfitFrom=f.value;pakkomUpdateProfitStrip(el);};
+   t.onchange=()=>{pakkomProfitTo=t.value;pakkomUpdateProfitStrip(el);};
+  }
+  pakkomUpdateProfitStrip(el);
+ }
+ function pakkomUpdateProfitStrip(el){
+  const mode=el.querySelector('[data-profit-mode]'),custom=pakkomProfitMode==='custom';
+  mode.value=pakkomProfitMode;
+  const dates=el.querySelector('[data-profit-dates]');dates.hidden=!custom;
+  if(custom){el.querySelector('[data-profit-from]').value=pakkomProfitFrom;el.querySelector('[data-profit-to]').value=pakkomProfitTo;}
+  const m=pakkomProfitSummaryModel(pakkomProfitMode);
+  const short=d=>String(d||'').split('-').reverse().join('.');
+  const period=el.querySelector('[data-profit-period]');period.hidden=custom;period.textContent=m.error?'':short(m.from)+'–'+short(m.to);
+  for(const k of ['profit','penalties','logistics','net']){
+   const n=m[k],v=el.querySelector('[data-profit-value="'+k+'"]');
+   v.textContent=pakkomAmount(n);v.dataset.ownerTone=pakkomTone(k==='penalties'||k==='logistics'?(Number.isFinite(n)?-n:null):n);
+  }
+  el.querySelector('[data-profit-net-label]').textContent=m.netLabel||'Итоговая ЧП';
+  const note=el.querySelector('[data-profit-note]');note.textContent=m.error||m.note||'';note.hidden=!note.textContent;note.classList.toggle('error',!!m.error);
  }
  function pakkomDecorateKpis(gridId,daily){
   const grid=document.getElementById(gridId);
@@ -181,7 +293,7 @@ function applyPakkomOwnerWeeksV1(source) {
    line.innerHTML=(metric==='ordersQty'?'Заказы, шт. · ':'')+period+' '+pakkomChange(delta,metric);
    card.append(line);
   }
-  if(!daily)pakkomProjectExpenseSummary(gridId,grid,from,to,comparable);
+  if(!daily)pakkomHideOrderExplanationIfAvailable();
  }
  function renderWeeks(){
   const grid=document.getElementById('weekGrid');
@@ -221,6 +333,7 @@ function applyPakkomOwnerWeeksV1(source) {
    cards+='</button>';
   }
   grid.innerHTML=cards;
+  pakkomMountProfitStrip(grid);
   grid.querySelectorAll('button[data-week]').forEach(button=>{button.onclick=()=>{
    const {week,from,to}=button.dataset;
    if(typeof setRangeV17==='function'){setRangeV17(from,to,week);return;}
