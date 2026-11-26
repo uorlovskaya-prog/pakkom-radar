@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'"><title>Пакком — восстановление доступа</title><style>
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#09111e;color:#e8edf6}body{margin:0;padding:24px}main{max-width:580px;margin:35px auto;padding:24px;background:#121f32;border:1px solid #32445e;border-radius:12px}h1{font-size:23px;margin:0 0 12px}p{margin:10px 0}.muted{color:#aab8ce;font-size:13px}button,input{font:inherit;box-sizing:border-box;border-radius:6px;border:1px solid #435875;padding:9px 12px;color:inherit;background:#0b1526}button{background:#1e4d87;cursor:pointer}button:disabled{opacity:.55;cursor:default}input{display:block;width:100%;margin:4px 0 12px}label{display:block;font-size:13px}section{border-top:1px solid #32445e;padding-top:14px;margin-top:18px}[hidden]{display:none!important}a{color:#95c7ff}#status{white-space:pre-wrap;overflow-wrap:anywhere;color:#c5e1ff}#status.error{color:#ffabb3}#status.ok{color:#8ae5b6}
+</style></head><body><main><h1>Восстановление доступа</h1><p>Пакком · личный финансовый дашборд</p><p class="muted">Открой эту страницу в браузере, где раньше работала с дашбордом. Пароль и ключи остаются на твоём устройстве. Эта страница не изменяет действующий доступ и не отправляет финансовые данные на сервер.</p><button type="button" id="check">Проверить сохранённый вход</button><section id="oldSection" hidden><p>Если нашла прежний пароль, можно использовать его вместо сохранённого входа.</p><label>Прежний пароль<input id="oldPassword" type="password" autocomplete="off"></label><button type="button" id="unlock">Проверить пароль</button></section><section id="newSection" hidden><label>Новый пароль<input id="newPassword" type="password" autocomplete="new-password" minlength="12"></label><label>Повтори новый пароль<input id="repeatPassword" type="password" autocomplete="new-password" minlength="12"></label><p class="muted">Не менее 12 символов. Сохрани его в надёжном менеджере паролей. Не присылай пароль в чат.</p><button type="button" id="prepare">Подготовить смену пароля</button></section><p id="status" role="status" aria-live="polite"></p><section id="readySection" hidden><p>Проверка нового ключа пройдена. Скачай защищённый файл восстановления и прикрепи его в чат. После проверки файла будет установлен новый доступ. До этого действующий дашборд не изменён.</p><button type="button" id="save">Скачать файл восстановления</button></section><p class="muted">Если прежнего пароля и сохранённого ключа нет, необходимо восстановление из исходного финансового архива, а не удаление старого ключа.</p><a href="management.html">Вернуться к дашборду</a></main>
+<script>
+'use strict';
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true}),sub=globalThis.crypto?.subtle;
+const ACCOUNT_AAD=enc.encode('pakkom-management-key-v1'),PAYLOAD_AAD=enc.encode('pakkom-management-dashboard-v1');
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const b64=b=>{const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)};
+const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+const hash=async b=>hex(await sub.digest('SHA-256',b));
+const fingerprint=a=>a.publicKey+':'+a.salt+':'+a.iv;
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+function checkRelease(r){
+ if(r.schema!=='pakkom-management-sealed-v1'||r.account?.kdf!=='PBKDF2-SHA256'||r.account.iterations!==600000||!r.account.publicKey||!r.account.privateKeyCiphertext||!r.basePayload||r.payloadFormat!=='pakkom-management-data-update-v1')throw Error('Неподдерживаемая версия защиты. Смена доступа остановлена.');
+ const chain=[r.basePayload,...(r.previousUpdates||[]),r.payload];
+ if(!chain.length||chain.some(p=>!p||!/^([a-f0-9]{64})$/.test(p.sha256)||!p.wrappedKey||!p.ciphertext||!p.iv)||new Set(chain.map(p=>p.sha256)).size!==chain.length)throw Error('Неполная цепочка отчётов. Смена доступа остановлена.');
+ return chain;
+}
+async function loadRelease(){
+ const origin=new URL(location.href),root=new URL('./',origin);
+ async function get(path){const u=new URL(path,root);if(u.origin!==root.origin||!u.pathname.startsWith(root.pathname))throw Error('Недопустимый адрес отчёта');const resp=await fetch(u,{cache:'no-store',credentials:'omit',redirect:'error'});if(!resp.ok)throw Error('Не удалось загрузить зашифрованный отчёт');return resp;}
+ const doc=new DOMParser().parseFromString(await (await get('management.html')).text(),'text/html');
+ const config=JSON.parse(doc.getElementById('pakkom-management-loader').textContent);
+ if(config.base!=='management-base-20261105.html'||!Array.isArray(config.updates)||!config.updates.every(x=>/^data\/management-[a-z0-9-]+\.json$/.test(x)))throw Error('Неизвестная структура отчёта');
+ const baseDoc=new DOMParser().parseFromString(await (await get(config.base)).text(),'text/html');
+ const r=JSON.parse(baseDoc.getElementById('pakkom-sealed-release').textContent);
+ for(const path of config.updates){const e=await (await get(path)).json();if(!e.payload||!e.through)throw Error('Повреждено обновление');r.previousUpdates=[...(r.previousUpdates||[]),r.payload,...(e.previousPayloads||[])];r.payload=e.payload;r.through=e.through;r.payloadFormat='pakkom-management-data-update-v1';}
+ checkRelease(r);return r;
+}
+async function derive(password,salt,uses){const k=await sub.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},k,{name:'AES-GCM',length:256},false,uses)}
+async function unlockPassword(account,password){const w=await derive(password,bytes(account.salt),['decrypt']);const pkcs8=await sub.decrypt({name:'AES-GCM',iv:bytes(account.iv),additionalData:ACCOUNT_AAD},w,bytes(account.privateKeyCiphertext));try{return await sub.importKey('pkcs8',pkcs8,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);}finally{new Uint8Array(pkcs8).fill(0)}}
+async function remembered(account){
+ return new Promise((resolve,reject)=>{let db=null,settled=false;const done=(err,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(db)db.close();err?reject(err):resolve(value)};const timer=setTimeout(()=>done(Error('Хранилище браузера недоступно')),5000);try{
+ const req=indexedDB.open('pakkom-management-access',1);req.onupgradeneeded=()=>{req.transaction.abort();};req.onerror=()=>done(null,null);req.onblocked=()=>done(Error('Хранилище браузера занято'));req.onsuccess=()=>{db=req.result;if(settled){db.close();return}if(!db.objectStoreNames.contains('access')){done(null,null);return;}const tx=db.transaction('access','readonly'),q=tx.objectStore('access').get('current');q.onerror=()=>done(q.error);q.onsuccess=()=>{const r=q.result;done(null,r&&r.fingerprint===fingerprint(account)&&r.key?r.key:null)};tx.onerror=()=>done(tx.error);};
+ }catch(e){done(e)}});
+}
+async function verifyKey(key,release){const raw=await sub.decrypt({name:'RSA-OAEP'},key,bytes(checkRelease(release)[0].wrappedKey));try{if(raw.byteLength!==32)throw Error('Неверный ключ отчёта');}finally{new Uint8Array(raw).fill(0)}}
+async function verifyPayload(p,key){const aes=await sub.importKey('raw',key,'AES-GCM',false,['decrypt']);const compressed=await sub.decrypt({name:'AES-GCM',iv:bytes(p.iv),additionalData:PAYLOAD_AAD},aes,bytes(p.ciphertext));let plain;try{plain=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();if(await hash(plain)!==p.sha256)throw Error('Контрольная сумма отчёта не совпала');}finally{new Uint8Array(compressed).fill(0);if(plain)new Uint8Array(plain).fill(0)}}
+async function prepareRotation(release,oldKey,password,progress=()=>{}){
+ const chain=checkRelease(release);
+ if(password.length<12)throw Error('Новый пароль должен содержать не менее 12 символов');
+ const pair=await sub.generateKey({name:'RSA-OAEP',modulusLength:3072,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt']);
+ const publicKey=b64(await sub.exportKey('spki',pair.publicKey)),pkcs8=await sub.exportKey('pkcs8',pair.privateKey),salt=rand(16),iv=rand(12);
+ let privateKeyCiphertext;
+ try{const w=await derive(password,salt,['encrypt']);privateKeyCiphertext=b64(await sub.encrypt({name:'AES-GCM',iv,additionalData:ACCOUNT_AAD},w,pkcs8));}finally{new Uint8Array(pkcs8).fill(0)}
+ const account={kdf:'PBKDF2-SHA256',iterations:600000,salt:b64(salt),iv:b64(iv),publicKey,privateKeyCiphertext};
+ const confirmedKey=await unlockPassword(account,password);
+ const keys=[];
+ for(let i=0;i<chain.length;i++){
+  const p=chain[i];progress(i+1,chain.length);
+  const raw=await sub.decrypt({name:'RSA-OAEP'},oldKey,bytes(p.wrappedKey));let verified;
+  try{if(raw.byteLength!==32)throw Error('Неверный ключ отчёта');await verifyPayload(p,raw);const wrapped=await sub.encrypt({name:'RSA-OAEP'},pair.publicKey,raw);verified=await sub.decrypt({name:'RSA-OAEP'},confirmedKey,wrapped);if(await hash(raw)!==await hash(verified))throw Error('Проверка нового ключа не прошла');keys.push({sha256:p.sha256,oldWrappedKeySha256:await hash(bytes(p.wrappedKey)),wrappedKey:b64(wrapped)});}finally{new Uint8Array(raw).fill(0);if(verified)new Uint8Array(verified).fill(0)}
+ }
+ return {schema:'pakkom-management-key-rotation-v1',through:release.through,oldAccountFingerprint:fingerprint(release.account),account,keys};
+}
+if(typeof document!=='undefined'){
+ const $=id=>document.getElementById(id);let release=null,key=null,packageData=null,busy=false;
+ const status=(msg,t='')=>{$('status').textContent=msg;$('status').className=t};
+ const enabled=()=>{for(const id of ['check','unlock','prepare'])$(id).disabled=busy};
+ async function action(fn){if(busy)return;busy=true;enabled();try{if(!sub||typeof DecompressionStream==='undefined')throw Error('Открой страницу в актуальном Chrome, Edge или Safari по HTTPS');await fn();}catch(e){status(e.message||'Проверка не пройдена','error');}finally{busy=false;enabled();}}
+ async function getRelease(){if(!release)release=await loadRelease();return release}
+ async function accept(candidate){await verifyKey(candidate,release);key=candidate;$('newSection').hidden=false;$('oldSection').hidden=true;status('Сохранённый ключ подтверждён. Можно задать новый пароль.','ok');$('newPassword').focus()}
+ $('check').onclick=()=>action(async()=>{status('Проверяю сохранённый вход…');const r=await getRelease();const saved=await remembered(r.account);if(!saved){$('oldSection').hidden=false;status('Сохранённого ключа в этом браузере нет. Если найдёшь прежний пароль, введи его ниже. Без ключа или прежнего пароля доступ нельзя безопасно сменить.','error');return;}try{await accept(saved);}catch{$('oldSection').hidden=false;status('Сохранённый ключ не открывает текущий архив. Нужен прежний пароль или исходный архив.','error');}});
+ $('unlock').onclick=()=>action(async()=>{const password=$('oldPassword').value;$('oldPassword').value='';const r=await getRelease();try{await accept(await unlockPassword(r.account,password))}catch{status('Прежний пароль не подходит.','error')}});
+ $('prepare').onclick=()=>action(async()=>{if(!key||!release)throw Error('Сначала подтверди прежний доступ');let password=$('newPassword').value;if(password!==$('repeatPassword').value)throw Error('Пароли не совпадают');if(password.length<12)throw Error('Нужно не менее 12 символов');$('newPassword').value='';$('repeatPassword').value='';$('readySection').hidden=true;packageData=null;try{status('Проверяю историю и создаю новый защищённый ключ…');packageData=await prepareRotation(release,key,password,(i,n)=>status('Проверяю зашифрованные части отчёта: '+i+' из '+n));$('newSection').hidden=true;$('readySection').hidden=false;status('Готово. Все части отчёта прошли проверку. Скачай файл восстановления.','ok');}finally{password=''}});
+ $('save').onclick=()=>{if(!packageData)return;const blob=new Blob([JSON.stringify(packageData,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Пакком_восстановление_доступа.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+ window.addEventListener('pagehide',()=>{key=null;release=null;packageData=null;for(const id of ['oldPassword','newPassword','repeatPassword'])$(id).value='';});
+}
+</script></body></html>
