@@ -155,7 +155,7 @@ function applyPakkomOwnerActualExpensesV1(source) {
   }
   const fmt=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
   const total=key=>fmt(visible.reduce((s,r)=>s+r[key],0));
-  if(visible.length&&state.from>=DATA.expensesFrom&&state.to<=DATA.financialThrough.split('.').reverse().join('-')&&visible.every(r=>Number.isFinite(r.logistics)&&Number.isFinite(r.penalties))){
+  if(!DATA.projectExpenses&&visible.length&&state.from>=DATA.expensesFrom&&state.to<=DATA.financialThrough.split('.').reverse().join('-')&&visible.every(r=>Number.isFinite(r.logistics)&&Number.isFinite(r.penalties))){
    notes.push('Расходы отдельно от ЧП за выбранный период и товары: логистика '+total('logistics')+', штрафы '+total('penalties')+'.');
   }
   const missing=visible.filter(r=>r.prelimIncomplete&&r.ordersQty>0);

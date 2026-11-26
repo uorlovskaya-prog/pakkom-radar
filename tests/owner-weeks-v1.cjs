@@ -68,6 +68,16 @@ module.exports=function(){
  Object.assign(scope,{from:date(41),to:date(53)});
  for(const card of kpis('kpis',false))assert.equal(card.lines.length,0,'Week comparison outside a comparable week');
  c.document=originalDocument;
+ const expenseDays=Object.fromEntries(rows.map(r=>[r.iso,[1,2]]));
+ DATA.projectExpenses={days:expenseDays};
+ Object.assign(scope,{from:date(49),to:date(55),week:date(49)});
+ setWeek(49,10,25,100);
+ const project=c.pakkomProjectFinancial(date(49),date(55));
+ assert.equal(project.net,679);assert.equal(project.penalties,7);assert.equal(project.logistics,14);
+ c.renderWeeks();assert(latest().includes('679,00'));assert(latest().includes('Штрафы нетто'));assert(latest().includes('Логистика нетто'));
+ delete expenseDays[date(49)];assert.equal(c.pakkomProjectFinancial(date(49),date(55)).net,null);
+ c.renderWeeks();assert(latest().includes('нет данных за 1 дн.'));
+ delete DATA.projectExpenses;
  const raw=[0,1,20,1,1,0,0,1,60,60,30,10,1,2,17,10,1,0,0];
  const period={days:[['sample',[raw],[]]]};c.applyPakkomFinancialPeriodV1=(_s,u)=>u;
  assert.equal(c.applyPakkomCostedOwnerPeriodV1('',period),period);
