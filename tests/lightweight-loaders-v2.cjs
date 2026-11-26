@@ -108,7 +108,7 @@ async function main(){
  assert.deepEqual(JSON.parse(JSON.stringify(latest)),r);
  console.log('PASS: both lightweight loaders execute; reporting date '+r.through+'; sealed account/base/history unchanged; Radar 06-11 November controls match; reconciled report through 25 November');
  await cryptoRegression(owner);
- const ownerWeeks=require('./owner-weeks-v1.cjs');ownerWeeks();ownerWeeks.november();ownerWeeks.profitStrip();
+ const ownerWeeks=require('./owner-weeks-v1.cjs');ownerWeeks();ownerWeeks.november();ownerWeeks.profitStrip();ownerWeeks.monthOverview();
  if(process.argv.includes('--live')){
   // Wait for this exact checked commit to reach Pages; never claim a Git commit is a deployment.
   const dependencies=[

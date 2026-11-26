@@ -138,3 +138,28 @@ module.exports.profitStrip=function(){
  assert(patched.includes('grid.before(el)'));assert(!patched.includes('grid.after(el)'));
  console.log('PASS: independent compact profit strip, monthly/project/custom periods, expense coverage, targeted order help removal');
 };
+
+
+// Calendar month overview: only the private summary's date selection changes.
+module.exports.monthOverview=function(){
+ const code=fs.readFileSync('management-src/owner-weeks-v1.js','utf8'),c={};
+ vm.createContext(c);vm.runInContext(code,c);
+ const day=i=>'2026-11-'+String(i).padStart(2,'0');
+ const daily=[{iso:'2026-10-31',profit:200,revenue:400,buyoutsQty:4},...Array.from({length:25},(_,i)=>({iso:day(i+1),profit:100,revenue:300,buyoutsQty:3}))];
+ c.DATA={daily,business:{profit:2700},novemberWeekExpenses:{scopeFrom:day(1),weeks:[[1,1],[2,8],[9,15],[16,22],[23,25]].map(([a,b])=>({from:day(a),to:day(b),profit:(b-a+1)*100,penalties:b-a+1,logistics:(b-a+1)*2}))},projectExpenses:{days:Object.fromEntries(Array.from({length:17},(_,i)=>[day(i+9),[1,2]]))}};
+ c.state={from:day(23),to:day(25)};
+ const before=JSON.stringify({data:c.DATA,state:c.state});
+ const html=c.applyPakkomOwnerWeeksV1('<head></head><script>function renderWeeks(){}</script>');
+ vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],c);
+ const [nov,oct]=c.pakkomMonthOverview();
+ assert.equal(nov.id,'2026-11');assert.equal(nov.from,day(1));assert.equal(nov.to,day(25));assert.equal(nov.turnover,7500);assert.equal(nov.sold,75);assert.equal(nov.profit,2425);assert.equal(nov.basis,'После штрафов и логистики');
+ assert.equal(oct.id,'2026-10');assert.equal(oct.from,'2026-10-31');assert.equal(oct.to,oct.from);assert.equal(oct.turnover,400);assert.equal(oct.sold,4);assert.equal(oct.profit,200);assert.equal(oct.basis,'До штрафов и логистики');
+ const panelMarkup=c.pakkomMonthTable();for(const label of ['Оборот, ₽','Продано, шт.','ЧП, ₽','data-calendar-month="2026-11"','data-calendar-month="2026-10"'])assert(panelMarkup.includes(label));
+ vm.runInContext("pakkomProfitMode='calendar:2026-10'",c);
+ const selected=c.pakkomProfitSummaryModel('calendar:2026-10');
+ assert.equal(selected.from,'2026-10-31');assert.equal(selected.to,selected.from);assert.equal(selected.profit,200);assert.equal(selected.net,null);assert(c.pakkomMonthTable().includes('aria-selected="true"'));
+ assert.equal(JSON.stringify({data:c.DATA,state:c.state}),before);
+ delete daily[1].revenue;daily[2].buyoutsQty=null;
+ assert.equal(c.pakkomMonthOverview()[0].turnover,null);assert.equal(c.pakkomMonthOverview()[0].sold,null);
+ console.log('PASS: private calendar-month overview, turnover and net sold units, historical expense coverage, independent month selection');
+};

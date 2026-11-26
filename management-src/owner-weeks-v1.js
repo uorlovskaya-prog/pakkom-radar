@@ -31,6 +31,24 @@ function applyPakkomOwnerWeeksV1(source) {
  .project-expenses-summary .expense-note{color:var(--mut,#8fa2bc);font-size:11px;white-space:normal;max-width:100%}
  .project-expenses-summary .expense-note.error{color:#ff9a9e}
  @media(max-width:800px){.project-expenses-summary{justify-content:flex-start;gap:6px 10px}.project-expenses-summary .expense-note{flex-basis:100%}.pakkom-week-heading>.project-expenses-summary{flex:1 1 100%}}
+ .project-expenses-summary .profit-month-button,.pakkom-month-popover button{font:inherit;color:var(--tx,#e7eef8);background:var(--p2,#13223a);border:1px solid var(--line,#263b58);border-radius:5px;padding:4px 7px;cursor:pointer}
+ .project-expenses-summary .profit-month-button{white-space:nowrap}
+ .pakkom-month-popover{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(740px,calc(100vw - 24px));max-height:min(520px,calc(100vh - 24px));overflow:auto;overscroll-behavior:contain;padding:12px;background:var(--card,#13223a);color:var(--tx,#e7eef8);border:1px solid var(--line,#39516f);border-radius:9px;box-shadow:0 10px 32px #0006;font:13px/1.35 Arial,sans-serif;z-index:10000}
+ .pakkom-month-popover[hidden]{display:none!important}
+ .pakkom-month-popover .month-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+ .pakkom-month-popover .month-head strong{font-size:14px}
+ .pakkom-month-popover .month-table-scroll{overflow-x:auto}
+ .pakkom-month-popover table{width:100%;border-collapse:collapse;table-layout:auto;font-variant-numeric:tabular-nums}
+ .pakkom-month-popover th,.pakkom-month-popover td{padding:8px 9px;text-align:right;border-bottom:1px solid var(--line,#263b58);vertical-align:middle;white-space:nowrap}
+ .pakkom-month-popover th{font-size:11px;font-weight:500;color:var(--mut,#9cacc0);background:transparent}
+ .pakkom-month-popover th:first-child,.pakkom-month-popover td:first-child{text-align:left}
+ .pakkom-month-popover .month-select{background:transparent;border:0;padding:0;color:inherit;text-align:left;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+ .pakkom-month-popover .month-select:focus-visible,.profit-month-button:focus-visible{outline:2px solid var(--blue,#175fbe);outline-offset:2px}
+ .pakkom-month-popover small{display:block;font-size:10px;line-height:1.3;color:var(--mut,#9cacc0);font-weight:400;white-space:normal}
+ .pakkom-month-popover tr[aria-selected=true]{background:var(--p2,#1a2e49)}
+ .pakkom-month-popover td:last-child b{font-size:14px}
+ .pakkom-month-popover .month-foot{color:var(--mut,#9cacc0);font-size:11px;margin-top:8px}
+ @media(max-width:600px){.pakkom-month-popover{padding:8px}.pakkom-month-popover th,.pakkom-month-popover td{padding:6px 7px}.pakkom-month-popover table{min-width:480px}}
  #weekGrid .owner-week small{display:block;color:var(--mut,#546477);line-height:1.3;margin-top:5px}
  </style>`;
  const render=String.raw`/* PAKKOM_OWNER_WEEKS_V1 */
@@ -169,9 +187,94 @@ function applyPakkomOwnerWeeksV1(source) {
   }
   return result;
  }
+
+ function pakkomMonthRanges(){
+  const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
+  if(!first||!last)return [];
+  const fmt=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'}),out=[];
+  let cursor=first.slice(0,7)+'-01';
+  while(cursor<=last){
+   const d=new Date(cursor+'T00:00:00Z'),next=new Date(d);
+   next.setUTCMonth(next.getUTCMonth()+1);
+   const nextIso=next.toISOString().slice(0,10),end=pakkomWeekShift(nextIso,-1);
+   const from=cursor<first?first:cursor,to=end>last?last:end;
+   const label=fmt.format(d).replace(/^./,x=>x.toUpperCase());
+   out.push({id:cursor.slice(0,7),label,from,to});
+   cursor=nextIso;
+  }
+  return out.reverse();
+ }
+ function pakkomMonthOverview(){
+  const ranges=pakkomMonthRanges(),byDate=new Map();
+  for(const r of DATA.daily){
+   if(!byDate.has(r.iso))byDate.set(r.iso,{revenue:0,buyouts:0,revenueValid:true,buyoutsValid:true});
+   const v=byDate.get(r.iso);
+   if(r.financialComplete===false||!Number.isFinite(r.revenue))v.revenueValid=false;else v.revenue+=r.revenue;
+   if(r.financialComplete===false||!Number.isFinite(r.buyoutsQty)||!Number.isInteger(r.buyoutsQty))v.buyoutsValid=false;else v.buyouts+=r.buyoutsQty;
+  }
+  return ranges.map(range=>{
+   let turnover=0,sold=0,revenueValid=true,buyoutsValid=true;
+   for(let dt=range.from;dt<=range.to;dt=pakkomWeekShift(dt,1)){
+    const d=byDate.get(dt);
+    if(!d?.revenueValid)revenueValid=false;else turnover+=d.revenue;
+    if(!d?.buyoutsValid)buyoutsValid=false;else sold+=d.buyouts;
+   }
+   const p=pakkomProfitWindow(range.from,range.to);
+   const profit=p?.net??p?.knownNet??p?.profit??null;
+   const basis=!Number.isFinite(profit)?'Не подтверждена':Number.isFinite(p.net)?'После штрафов и логистики':p.covered?'После учтённых расходов':'До штрафов и логистики';
+   return {...range,turnover:revenueValid?turnover:null,sold:buyoutsValid?sold:null,profit,basis};
+  });
+ }
+ function pakkomMonthTable(){
+  const fmt=new Intl.NumberFormat('ru-RU'),short=s=>s.slice(8)+'.'+s.slice(5,7);
+  return '<div class="month-head"><strong>Прибыль по месяцам</strong><button type="button" data-month-close aria-label="Закрыть">Закрыть</button></div><div class="month-table-scroll"><table><thead><tr><th>Месяц</th><th title="Выручка по реализации с учётом возвратов">Оборот, ₽</th><th title="Выкупы за вычетом возвратов">Продано, шт.</th><th>ЧП, ₽</th></tr></thead><tbody>'+pakkomMonthOverview().map(r=>
+   '<tr'+(pakkomProfitMode==='calendar:'+r.id?' aria-selected="true"':'')+'><td><button type="button" class="month-select" data-calendar-month="'+r.id+'">'+r.label+'</button><small>'+short(r.from)+'–'+short(r.to)+'</small></td><td>'+pakkomAmount(r.turnover)+'</td><td>'+(Number.isFinite(r.sold)?fmt.format(r.sold):'—')+'</td><td><b data-owner-tone="'+pakkomTone(r.profit)+'">'+pakkomAmount(r.profit)+'</b><small>'+r.basis+'</small></td></tr>'
+  ).join('')+'</tbody></table></div><div class="month-foot">Нажми на месяц, чтобы выбрать его в сводке прибыли.</div>';
+ }
+ function pakkomBindMonthPopover(el){
+  const trigger=el.querySelector('[data-profit-months]');
+  if(!trigger)return;
+  const panel=document.createElement('div');
+  panel.id='pakkomMonthPopover';panel.className='pakkom-month-popover';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Прибыль по месяцам');
+  const native=typeof panel.showPopover==='function'&&typeof panel.hidePopover==='function';
+  if(native)panel.setAttribute('popover','auto');else panel.hidden=true;
+  el.append(panel);
+  const isOpen=()=>native?panel.matches(':popover-open'):!panel.hidden;
+  const sync=()=>trigger.setAttribute('aria-expanded',String(isOpen()));
+  const close=restore=>{
+   if(isOpen()){if(native)panel.hidePopover();else panel.hidden=true;}
+   sync();if(restore)trigger.focus();
+  };
+  const place=()=>{
+   if(!isOpen())return;
+   const a=trigger.getBoundingClientRect(),pad=12;
+   panel.style.left='0px';panel.style.top='0px';
+   const b=panel.getBoundingClientRect();
+   panel.style.left=Math.max(pad,Math.min(a.right-b.width,window.innerWidth-b.width-pad))+'px';
+   const below=a.bottom+6,above=a.top-b.height-6;
+   panel.style.top=Math.max(pad,Math.min(below+b.height<=window.innerHeight-pad?below:above,window.innerHeight-b.height-pad))+'px';
+  };
+  const open=()=>{
+   panel.innerHTML=pakkomMonthTable();
+   panel.querySelector('[data-month-close]').onclick=()=>close(true);
+   for(const b of panel.querySelectorAll('[data-calendar-month]'))b.onclick=()=>{
+    pakkomProfitMode='calendar:'+b.dataset.calendarMonth;
+    pakkomUpdateProfitStrip(el);
+    close(true);
+   };
+   if(native)panel.showPopover();else panel.hidden=false;
+   place();sync();panel.querySelector('[data-calendar-month]')?.focus();
+  };
+  trigger.onclick=()=>{if(isOpen())close(false);else open();};
+  if(native)panel.addEventListener('toggle',sync);
+  else document.addEventListener('pointerdown',e=>{if(isOpen()&&!panel.contains(e.target)&&!trigger.contains(e.target))close(false);});
+  panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close(true);}});
+  window.addEventListener('resize',place);window.addEventListener('scroll',place,{capture:true,passive:true});
+ }
  let pakkomProfitMode='month',pakkomProfitFrom='',pakkomProfitTo='';
  function pakkomProfitRange(mode){
   const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
+  if(mode.startsWith('calendar:')){const month=pakkomMonthRanges().find(r=>r.id===mode.slice(9));return month?[month.from,month.to]:['',''];}
   if(mode==='project')return [first,last];
   if(mode==='selected')return [state.from||first,state.to||last];
   if(mode==='custom')return [pakkomProfitFrom,pakkomProfitTo];
@@ -212,7 +315,7 @@ function applyPakkomOwnerWeeksV1(source) {
   let el=document.getElementById('pakkomProfitStrip');
   if(!el){
    el=document.createElement('div');el.id='pakkomProfitStrip';el.className='project-expenses-summary';el.setAttribute('data-pakkom-project-expenses','weekly-top');
-   el.innerHTML='<label><span class="expense-label">ЧП проекта</span><select aria-label="Период прибыли" data-profit-mode><option value="month">Месяц</option><option value="project">С начала проекта</option><option value="selected">Выбранный период</option><option value="custom">Свои даты</option></select></label><span class="expense-dates" data-profit-dates hidden><input type="date" aria-label="Начало периода прибыли" data-profit-from><span>—</span><input type="date" aria-label="Конец периода прибыли" data-profit-to></span><span class="expense-label" data-profit-period></span><span class="expense-cell"><span class="expense-label">ЧП до расходов</span><b data-profit-value="profit"></b></span><span class="expense-cell"><span class="expense-label">Штрафы</span><b data-profit-value="penalties"></b></span><span class="expense-cell"><span class="expense-label">Логистика</span><b data-profit-value="logistics"></b></span><span class="expense-cell expense-net"><span class="expense-label" data-profit-net-label>Итоговая ЧП</span><b data-profit-value="net"></b></span><span class="expense-note" data-profit-note role="status" aria-live="polite" hidden></span>';
+   el.innerHTML='<label><span class="expense-label">ЧП проекта</span><select aria-label="Период прибыли" data-profit-mode><option value="month">Месяц</option><option value="project">С начала проекта</option><option value="selected">Выбранный период</option><option value="custom">Свои даты</option></select></label><button type="button" class="profit-month-button" data-profit-months aria-haspopup="dialog" aria-controls="pakkomMonthPopover" aria-expanded="false">По месяцам ▾</button><span class="expense-dates" data-profit-dates hidden><input type="date" aria-label="Начало периода прибыли" data-profit-from><span>—</span><input type="date" aria-label="Конец периода прибыли" data-profit-to></span><span class="expense-label" data-profit-period></span><span class="expense-cell"><span class="expense-label">ЧП до расходов</span><b data-profit-value="profit"></b></span><span class="expense-cell"><span class="expense-label">Штрафы</span><b data-profit-value="penalties"></b></span><span class="expense-cell"><span class="expense-label">Логистика</span><b data-profit-value="logistics"></b></span><span class="expense-cell expense-net"><span class="expense-label" data-profit-net-label>Итоговая ЧП</span><b data-profit-value="net"></b></span><span class="expense-note" data-profit-note role="status" aria-live="polite" hidden></span>';
    const heading=[...grid.parentElement.children].find(n=>n!==grid&&/^сводка по неделям\s*$/i.test(n.textContent.trim()));
    if(heading&&/^H[2-6]$/.test(heading.tagName)){
     const header=document.createElement('div');header.className='pakkom-week-heading';
@@ -222,7 +325,11 @@ function applyPakkomOwnerWeeksV1(source) {
     grid.before(el);
    }
    const mode=el.querySelector('[data-profit-mode]'),f=el.querySelector('[data-profit-from]'),t=el.querySelector('[data-profit-to]');
+   const monthGroup=document.createElement('optgroup');monthGroup.label='Месяцы';
+   for(const month of pakkomMonthRanges()){const opt=document.createElement('option');opt.value='calendar:'+month.id;opt.textContent=month.label;monthGroup.append(opt);}
+   mode.append(monthGroup);
    for(const input of [f,t]){input.min=pakkomWeekCalendar[0];input.max=pakkomWeekCalendar.at(-1);}
+   pakkomBindMonthPopover(el);
    mode.onchange=()=>{
     const prior=pakkomProfitRange(pakkomProfitMode);
     pakkomProfitMode=mode.value;
