@@ -48,7 +48,7 @@ async function cryptoRegression(owner){
   return {c,el};
  }
  const first=await context(),el=first.el;
- el('password').value='wrong';await el('login').onsubmit({preventDefault(){}});assert(!el('board').srcdoc,'Wrong password accepted');
+ el('password').value='wrong';await el('login').onsubmit({preventDefault(){}});assert(!el('board').srcdoc,'Wrong password accepted');assert(el('message').textContent.includes('Не удалось подтвердить пароль'));
  el('password').value=secret;await el('login').onsubmit({preventDefault(){}});assert.equal(el('gate').hidden,true,'Valid login failed');assert.equal(el('password').value,'');
  assert(shared.value?.key&&shared.value.key.extractable===false,'Remembered key must be non-extractable');
  let d=block(el('board').srcdoc,'data');assert.equal(d.through,'08.11.2026');assert.equal(d.daily.length,5);assert(d.daily.every(r=>r.ordersRub===100&&r.ordersNetRub===70&&r.drr===.07));
@@ -58,7 +58,11 @@ async function cryptoRegression(owner){
  await el('refresh').onclick();assert.equal(el('status').textContent,'Обновлено');d=block(el('board').srcdoc,'data');assert.equal(d.through,'09.11.2026');assert.equal(d.daily.length,6);assert(d.daily.every(r=>r.ordersRub===100),'Repeated commission conversion');
  const stable=el('board').srcdoc;external={...external,payload:{...external.payload,sha256:'0'.repeat(64)}};
  await el('refresh').onclick();assert.equal(el('board').srcdoc,stable,'Corrupt update replaced valid data');assert.equal(el('status').className,'error');
- await el('lock').onclick();assert.equal(shared.value,null,'Sign-out did not remove saved key');
+ const failedRestore=await context();assert(!failedRestore.el('board').srcdoc,'Damaged report opened on restore');assert(shared.value?.key,'Report error erased remembered key');assert(failedRestore.el('message').textContent.includes('Ключ сохранён'));
+ const locked=failedRestore.el;locked('password').value=secret;await locked('login').onsubmit({preventDefault(){}});assert(!locked('board').srcdoc,'Corrupt data bypassed after correct password');assert(locked('message').textContent.includes('Пароль принят. Не удалось загрузить отчёт'));assert(shared.value?.key,'Valid password recovery key lost');
+ external={through:'09.11.2026',payload:await seal(JSON.stringify(update('05','09',['06','07','08','09'])))};
+ const recovered=await context();assert.equal(recovered.el('gate').hidden,true,'Preserved key did not restore after report repair');
+ await recovered.el('lock').onclick();assert.equal(shared.value,null,'Sign-out did not remove saved key');
  console.log('PASS: synthetic encrypted login, remembered login, refresh, commission idempotence, corruption refusal and logout');
 }
 async function main(){
