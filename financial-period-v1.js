@@ -14,6 +14,8 @@ function applyPakkomFinancialPeriodV1(source, update, expectedAudience) {
  const fields = pub ? opFields : opFields.concat(privateFields);
  const nullable = new Set(['prelimCost','prelimPacking','cost','packing','vat','profit']);
  const rows = [], seen = new Set();
+ const priorCatalog=new Map();
+ if(update.preserveCatalogIdentity) for(const old of d.daily||[]) if(old.nmId) priorCatalog.set(String(old.nmId),old);
  const last = update.through.split('.').reverse().join('-');
  function date(s) { return new Date(s + 'T00:00:00Z'); }
  const nextDay = date(update.previousFinancialThrough.split('.').reverse().join('-'));
@@ -35,7 +37,9 @@ function applyPakkomFinancialPeriodV1(source, update, expectedAudience) {
    if (item.length !== 1+fields.length || !Number.isInteger(item[0]) || !item.slice(1).every((value,i)=>Number.isFinite(value)||(value===null&&nullable.has(fields[i])))) throw Error('Invalid reconciled financial row');
    const c = update.catalog[item[0]];
    if (!c || c.length !== 6) throw Error('Missing reconciled SKU');
-   const [sku,nmId,category,subcategory,cpoStd,cpoMax] = c, skuKey = nmId ? 'NMID:'+nmId : 'NAME:'+sku.toLowerCase().trim();
+   const [sku,nmId,cat0,sub0,cpoStd,cpoMax] = c, skuKey = nmId ? 'NMID:'+nmId : 'NAME:'+sku.toLowerCase().trim();
+   const historical=priorCatalog.get(String(nmId));
+   const category=historical?.category||cat0,subcategory=historical?.subcategory||sub0;
    const key = iso+'|'+skuKey;
    if (seen.has(key)) throw Error('Duplicate reconciled date/SKU'); seen.add(key);
    const r = {iso,date:iso.split('-').reverse().join('.'),week:week.toISOString().slice(0,10),sku,nmId,skuKey,category,subcategory,cpoStd,cpoMax};
