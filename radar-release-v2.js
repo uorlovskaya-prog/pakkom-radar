@@ -1,0 +1,147 @@
+/* Radar only. Operational data are public; financial calculations remain in a separate encrypted release. */
+function pakkomRadarBlockV2(source){
+ const startMarker='<script id="data" type="application/json">', endMarker='</scr'+'ipt>';
+ const start=source.indexOf(startMarker)+startMarker.length,end=source.indexOf(endMarker,start);
+ if(start<startMarker.length||end<start)throw Error('Missing Radar data');
+ return {start,end,data:JSON.parse(source.slice(start,end))};
+}
+function pakkomRadarWriteV2(source,block,data){return source.slice(0,block.start)+JSON.stringify(data).replace(/</g,'\\u003c')+source.slice(block.end)}
+function applyPakkomRadarExcelV2(source,update,financePath){
+ const block=pakkomRadarBlockV2(source),d=block.data;
+ if(update.schema!=='pakkom-radar-excel-v2'||d.through!==update.expectedThrough||d.financialThrough!==update.expectedThrough||!/^data\/radar-profit-\d{8}\.json$/.test(financePath)||!/^[a-f0-9]{64}$/.test(update.sourceSha256))throw Error('Radar update mismatch');
+ const iso=s=>s.split('.').reverse().join('-'),last=iso(update.through),first=update.from;
+ const shift=(s,k)=>{const a=new Date(s+'T00:00:00Z');a.setUTCDate(a.getUTCDate()+k);return a.toISOString().slice(0,10)};
+ const monday=s=>shift(s,-(new Date(s+'T00:00:00Z').getUTCDay()+6)%7);
+ const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
+ const nmid=v=>String(v||'').replace(/\.0$/,'');
+ const byId=new Map(),byName=new Map(),oldRows=new Map();
+ for(const row of [...d.daily].sort((a,b)=>a.iso.localeCompare(b.iso))){
+  const id=nmid(row.nmId);if(id)byId.set(id,row);
+  const key=norm(row.sku);if(!byName.has(key))byName.set(key,new Map());byName.get(key).set(id||'NAME:'+key,row);
+  oldRows.set(row.iso+'|'+(id?'NMID:'+id:'NAME:'+key),row);
+ }
+ const resolve=(sku,id)=>{if(id&&byId.has(id))return byId.get(id);const hits=byName.get(norm(sku));return hits?.size===1?[...hits.values()][0]:null;};
+ const publicFields=['date','iso','week','sku','nmId','skuKey','category','subcategory','ordersQty','ordersRub','ordersNetRub','salesQty','returnsQty','buyoutsQty','reportBuyoutsQty','ads','cpoStd','cpoMax','cpo','drr','financialComplete','roi','profitPerBuyout'];
+ const historical=d.daily.filter(r=>r.iso<first).map(r=>Object.fromEntries(publicFields.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]])));
+ const newRows=[],weeks=new Map(),unknown=new Set();let cursor=first;
+ for(const [date,values,checks] of update.days){
+  if(date!==cursor||date>last||!Array.isArray(values)||!values.length||checks.length!==7)throw Error('Incomplete Radar dates');
+  const sums=Array(7).fill(0),seen=new Set();
+  for(const [j,row] of values.entries()){
+   if(row.length!==8||!Number.isSafeInteger(row[0])||!row.slice(1).every(Number.isFinite))throw Error('Invalid public Radar row');
+   const c=update.catalog[row[0]];if(!Array.isArray(c)||c.length!==6)throw Error('Missing Radar catalog');
+   const [sku,id0,forcedCat,forcedSub,cpoStd,cpoMax]=c,id=nmid(id0),key=id?'NMID:'+id:'NAME:'+norm(sku);
+   if(!sku||seen.has(key))throw Error('Duplicate Radar daily row');seen.add(key);
+   const [ordersQty,ordersRub,ordersNetRub,salesQty,returnsQty,buyoutsQty,ads]=row.slice(1);
+   if(![ordersQty,salesQty,returnsQty,buyoutsQty].every(Number.isSafeInteger)||salesQty-returnsQty!==buyoutsQty||Math.abs(ordersRub*.7-ordersNetRub)>.011)throw Error('Radar quantity or order basis mismatch');
+   for(let k=0;k<7;k++)sums[k]+=row[k+1];
+   const previous=resolve(sku,id),category=forcedCat||previous?.category||'Не определено',subcategory=forcedSub||previous?.subcategory||'Не определено';
+   if(!forcedCat&&!previous)unknown.add(id||sku);
+   const old=oldRows.get(date+'|'+key);
+   newRows.push({date:date.split('-').reverse().join('.'),iso:date,week:monday(date),sku,nmId:id,skuKey:key,category,subcategory,ordersQty,ordersRub,ordersNetRub,salesQty,returnsQty,buyoutsQty,reportBuyoutsQty:old?.reportBuyoutsQty??null,ads,cpoStd,cpoMax,cpo:ordersQty?ads/ordersQty:null,drr:ordersRub?ads/ordersRub:null,financialComplete:true,radarRowId:date+'|'+j});
+  }
+  if(sums.some((x,k)=>!Number.isFinite(checks[k])||Math.abs(x-checks[k])>.011))throw Error('Public Radar Excel totals mismatch: '+date);
+  weeks.set(monday(date),date);cursor=shift(cursor,1);
+ }
+ if(shift(cursor,-1)!==last||!newRows.length)throw Error('Missing Radar end date');
+ d.daily=historical.concat(newRows);d.weeks=(d.weeks||[]).filter(w=>!weeks.has(w.key));
+ for(const [key,end] of weeks){const short=s=>s.slice(8)+'.'+s.slice(5,7);d.weeks.push({key,start:key,end,label:short(key)+'–'+short(end)})}
+ d.weeks.sort((a,b)=>a.key.localeCompare(b.key));
+ // Keep this public release on a strict operational allowlist. No owner financial fields or aggregates are copied.
+ const out={through:update.through,financialThrough:update.through,weeks:d.weeks,daily:d.daily,ordersAmountBasis:'with_commission',ordersCommissionRate:.3,ordersSourceBasis:'after_commission',note:'Заказы с комиссией — оценка по согласованной модели. Выкупы — нетто. ЧП и маржинальность доступны отдельно.',radarReleaseId:update.id,radarSourceSha256:update.sourceSha256,radarFinanceFrom:first,radarFinancePath:financePath,radarUnclassifiedCount:unknown.size};
+ return pakkomRadarWriteV2(source,block,out);
+}
+function applyPakkomRadarViewV2(source){
+ let html=source;
+ function once(a,b){if(html.split(a).length!==2)throw Error('Radar view anchor mismatch: '+a.slice(0,100));html=html.replace(a,()=>b)}
+ // Keep every prior column, including the historical financial ratios, and add exact profit/margin.
+ once("['ordersRub','Заказы с комиссией WB, ₽'],['ordersQty','Заказы шт.']","['ordersQty','Заказы, шт.'],['ordersRub','Заказы, ₽ (оценка)']");
+ once("['ads','Реклама'],['cpo','CPO'],['roi','ROI']","['ads','Реклама'],['drr','ДРР, %'],['cpo','CPO'],['profit','ЧП, ₽'],['margin','ЧП, %'],['roi','ROI']");
+ once("'buyout','ads','cpo','roi','profitPerBuyout'","'buyout','ads','drr','cpo','profit','margin','roi','profitPerBuyout'");
+ once('function agg(rows){','function pakkomLegacyAggV2(rows){');
+ once('function historicalStatusV11(g){',`function agg(rows){
+  const s=pakkomLegacyAggV2(rows);
+  const modern=rows.some(r=>r.radarRowId),legacy=rows.some(r=>!r.radarRowId);
+  s.profit=null;s.margin=null;
+  if(!modern)return s;
+  const values=rows.map(r=>radarFinanceRowsV2.get(r.radarRowId));
+  if(!radarFinanceOpenV2||legacy||!values.every(Boolean)){s.roi=null;s.profitPerBuyout=null;return s;}
+  const [profit,turnover,cost]=values.reduce((a,r)=>a.map((v,i)=>v+r[i]),[0,0,0]);
+  s.profit=profit;s.margin=turnover?profit/turnover:null;s.roi=cost?profit/cost:null;s.profitPerBuyout=s.buyoutsQty?profit/s.buyoutsQty:null;
+  return s;
+ }
+ function historicalStatusV11(g){`);
+ once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ROI',pct(m.roi),'ЧП / себестоимость'),kpi('ЧП / 1 выкуп',money(m.profitPerBuyout),'базовый период')");
+ once('<td class="num">${money(m.ordersRub)}</td><td class="num">${num(m.ordersQty)}</td>','<td class="num">${num(m.ordersQty)}</td><td class="num">${money(m.ordersRub)}</td>');
+ once('<td class="num">${money(m.ads)}</td><td class="num" title=','<td class="num">${money(m.ads)}</td><td class="num">${pct(m.drr)}</td><td class="num" title=');
+ once('<td class="num">${pct(m.roi)}</td><td class="num">${money(m.profitPerBuyout)}</td>','<td class="num">${money(m.profit)}</td><td class="num">${pct(m.margin)}</td><td class="num">${pct(m.roi)}</td><td class="num">${money(m.profitPerBuyout)}</td>');
+ once("const rows=DATA.daily.filter(r=>rowKey(r)===g.key&&r.iso>=state.from&&r.iso<=state.to).sort((a,b)=>b.iso.localeCompare(a.iso));let d=",`const byDay=new Map();for(const r of DATA.daily.filter(r=>rowKey(r)===g.key&&r.iso>=state.from&&r.iso<=state.to)){if(!byDay.has(r.iso))byDay.set(r.iso,[]);byDay.get(r.iso).push(r)}const rows=[...byDay].sort((a,b)=>b[0].localeCompare(a[0])).map(([iso,rs])=>({...agg(rs),iso,date:rs[0].date}));let d=`);
+ once('<th>Дата</th><th>Заказы с комиссией WB, ₽</th><th>Заказы</th><th>Выкуп</th><th>Реклама</th><th>CPO</th><th>Статус рекламы</th><th>ROI</th><th>ЧП / 1 выкуп</th>','<th>Дата</th><th>Заказы, шт.</th><th>Заказы, ₽</th><th>Выкуп, шт.</th><th>Реклама</th><th>ДРР</th><th>CPO</th><th>Статус рекламы</th><th>ЧП, ₽</th><th>ЧП, %</th><th>ROI</th><th>ЧП / 1 выкуп</th>');
+ once('<td class="num">${money(r.ordersRub)}</td><td class="num">${num(r.ordersQty)}</td>','<td class="num">${num(r.ordersQty)}</td><td class="num">${money(r.ordersRub)}</td>');
+ once('<td class="num">${money(r.ads)}</td><td class="num">${money(r.cpo)}</td>','<td class="num">${money(r.ads)}</td><td class="num">${pct(r.drr)}</td><td class="num">${money(r.cpo)}</td>');
+ once('<td class="num">${pct(r.roi)}</td><td class="num">${money(r.profitPerBuyout)}</td>','<td class="num">${money(r.profit)}</td><td class="num">${pct(r.margin)}</td><td class="num">${pct(r.roi)}</td><td class="num">${money(r.profitPerBuyout)}</td>');
+ once('function renderAll(){renderKpis();renderQueues();renderTable();renderPrioritiesV11()}','function renderAll(){renderKpis();renderQueues();renderTable();renderPrioritiesV11();renderRadarFinanceNoticeV2()}');
+ once('<header><div class="meta">Данные по <b id="through"></b></div></header>','<header><div class="meta">Данные по <b id="through"></b></div><button type="button" id="radarFinanceButtonV2">Финансовые показатели</button></header><p class="hint" id="radarFinanceNoticeV2" role="status" aria-live="polite"></p><dialog id="radarFinanceDialogV2"><form id="radarFinanceFormV2"><h3>Финансовые показатели Radar</h3><p>Введи отдельный код доступа. Пароль личного сайта владельца здесь не нужен.</p><label for="radarFinancePasswordV2">Код доступа</label><input id="radarFinancePasswordV2" type="password" autocomplete="current-password" required><p class="hint" id="radarFinanceMessageV2" aria-live="polite"></p><div class="radar-finance-buttons"><button type="button" id="radarFinanceCancelV2">Отмена</button><button type="submit" id="radarFinanceSubmitV2">Открыть</button></div></form></dialog>');
+ once('</head>',`<style id="radar-finance-v2-css">
+ #skuTable{table-layout:auto;min-width:1530px}#skuTable th[data-k]{width:auto}#skuTable th[data-k="sku"]{min-width:190px}#skuTable th[data-k="status"],#skuTable th[data-k="signal"]{min-width:100px}
+ .detail .box:first-child table{min-width:900px;table-layout:auto}.detail .box:first-child .scroll{overflow:auto}
+ #radarFinanceButtonV2{white-space:nowrap}#radarFinanceNoticeV2{margin:0 0 7px;line-height:1.35}
+ #radarFinanceDialogV2{background:var(--p,#122039);color:var(--tx,#e7eef8);border:1px solid var(--bd,#35506d);border-radius:10px;padding:20px;max-width:min(420px,calc(100vw - 32px));font:inherit}
+ #radarFinanceDialogV2::backdrop{background:#0009}#radarFinanceDialogV2 input{display:block;width:100%;margin-top:5px;box-sizing:border-box}#radarFinanceDialogV2 h3{margin:0 0 8px}#radarFinanceDialogV2 p{white-space:normal;line-height:1.45} .radar-finance-buttons{display:flex;justify-content:flex-end;gap:8px}
+ </style></head>`);
+ const code=String.raw`
+ let radarFinanceOpenV2=false,radarFinanceRowsV2=new Map();
+ function renderRadarFinanceNoticeV2(){
+  const note=document.getElementById('radarFinanceNoticeV2');if(!note)return;
+  if(!radarFinanceOpenV2){note.textContent='Для актуальной ЧП, ЧП %, ROI и оценки прибыльности открой финансовые показатели. Операционные статусы доступны без кода.';return;}
+  const start=DATA.radarFinanceFrom,short=start.split('-').reverse().join('.');
+  note.textContent=state.from<start?'За даты до '+short+' сохранены прежние ROI и ЧП на выкуп. Точные ЧП и ЧП % для смешанного периода не подтверждены. Выбери период с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.';
+ }
+ function radarBytesV2(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+ async function radarHashV2(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+ async function radarDecodeFinanceV2(env,password){
+  if(env.schema!=='pakkom-radar-finance-envelope-v2'||env.id!==DATA.radarReleaseId||env.through!==DATA.through||env.account?.kdf!=='PBKDF2-SHA256'||env.account.iterations!==600000)throw Error('Release mismatch');
+  const enc=new TextEncoder(),sub=crypto.subtle,a=env.account,p=env.payload;
+  const material=await sub.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);
+  const wrapping=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:radarBytesV2(a.salt),iterations:a.iterations},material,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pkcs8=await sub.decrypt({name:'AES-GCM',iv:radarBytesV2(a.iv),additionalData:enc.encode('pakkom-radar-finance-key-v2')},wrapping,radarBytesV2(a.privateKeyCiphertext));
+  let rsa;try{rsa=await sub.importKey('pkcs8',pkcs8,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}finally{new Uint8Array(pkcs8).fill(0)}
+  const raw=await sub.decrypt({name:'RSA-OAEP'},rsa,radarBytesV2(p.wrappedKey));let aes;try{aes=await sub.importKey('raw',raw,'AES-GCM',false,['decrypt'])}finally{new Uint8Array(raw).fill(0)}
+  const compressed=await sub.decrypt({name:'AES-GCM',iv:radarBytesV2(p.iv),additionalData:enc.encode('pakkom-radar-finance-v2')},aes,radarBytesV2(p.ciphertext));
+  const plain=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  try{if(await radarHashV2(plain)!==p.sha256)throw Error('Checksum mismatch');return JSON.parse(new TextDecoder().decode(plain))}finally{new Uint8Array(plain).fill(0);new Uint8Array(compressed).fill(0)}
+ }
+ function radarValidateFinanceV2(f){
+  if(f.schema!=='pakkom-radar-profit-v2'||f.id!==DATA.radarReleaseId||f.sourceSha256!==DATA.radarSourceSha256||f.through!==DATA.through||f.from!==DATA.radarFinanceFrom)throw Error('Financial source mismatch');
+  const expect=new Set(DATA.daily.filter(r=>r.radarRowId).map(r=>r.radarRowId)),out=new Map();
+  for(const [iso,rows,checks] of f.days){
+   const sums=[0,0,0];if(!Array.isArray(rows)||checks.length!==3)throw Error('Invalid financial date');
+   for(const [i,row] of rows.entries()){
+    const k=iso+'|'+i;if(!expect.has(k)||out.has(k)||row.length!==3||!row.every(Number.isFinite))throw Error('Financial row mismatch');
+    out.set(k,row);for(let j=0;j<3;j++)sums[j]+=row[j];
+   }
+   if(sums.some((v,i)=>!Number.isFinite(checks[i])||Math.abs(v-checks[i])>.011))throw Error('Financial totals mismatch');
+  }
+  if(out.size!==expect.size)throw Error('Incomplete financial data');return out;
+ }
+ function radarBindFinanceV2(){
+  const btn=document.getElementById('radarFinanceButtonV2'),dialog=document.getElementById('radarFinanceDialogV2'),form=document.getElementById('radarFinanceFormV2'),password=document.getElementById('radarFinancePasswordV2'),msg=document.getElementById('radarFinanceMessageV2'),submit=document.getElementById('radarFinanceSubmitV2');
+  let pending=false;
+  btn.onclick=()=>{if(radarFinanceOpenV2){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Финансовые показатели';renderAll();return}msg.textContent='';password.value='';dialog.showModal();password.focus()};
+  document.getElementById('radarFinanceCancelV2').onclick=()=>{if(!pending)dialog.close()};
+  dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault()});
+  form.onsubmit=async e=>{e.preventDefault();if(pending)return;pending=true;submit.disabled=true;msg.textContent='Проверяю доступ и данные…';let secret=password.value;password.value='';
+   try{
+    const res=await fetch(DATA.radarFinancePath,{cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok)throw Error('Unavailable finance file');
+    const envelope=await res.json(),decoded=await radarDecodeFinanceV2(envelope,secret);secret='';
+    radarFinanceRowsV2=radarValidateFinanceV2(decoded);radarFinanceOpenV2=true;btn.textContent='Закрыть финансовые показатели';dialog.close();
+    if(state.from<DATA.radarFinanceFrom)setRangeV17(DATA.radarFinanceFrom,rangeLastV17,'custom',true);else renderAll();
+   }catch(error){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Финансовые показатели';msg.textContent='Не удалось открыть. Проверь код доступа или обнови страницу.';}
+   finally{secret='';submit.disabled=false;pending=false;}
+  };
+ }
+ `;
+ once('\ninit();\n</script>',code+'\ninit();\nradarBindFinanceV2();\n</script>');
+ return html;
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={applyPakkomRadarExcelV2,applyPakkomRadarViewV2};
