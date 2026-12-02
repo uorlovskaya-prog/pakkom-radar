@@ -7,6 +7,6 @@
   "qty": 38150,
   "seconds": 1990050,
   "missingNormQty": 0,
-  "htmlSHA256": "924a46203aa301df684308b48cc6134fe2d7f5f28c870cc758089d9cdf015b8e",
-  "interfaceVersion": "warehouse-calendar-v2"
+  "htmlSHA256": "db2ba455d0a10b5b15f0afabcd64eebb5317ee038485ae060a9566e75a4f13f4",
+  "interfaceVersion": "warehouse-calendar-v3"
 }
