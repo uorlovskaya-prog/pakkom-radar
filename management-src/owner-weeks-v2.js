@@ -358,7 +358,8 @@ function applyPakkomOwnerWeeksV1(source) {
    v.textContent=pakkomAmount(n);v.dataset.ownerTone=pakkomTone(k==='penalties'||k==='logistics'?(Number.isFinite(n)?-n:null):n);
   }
   el.querySelector('[data-profit-net-label]').textContent=m.netLabel||'Итоговая ЧП';
-  const note=el.querySelector('[data-profit-note]');note.textContent=m.error||m.note||'';note.hidden=!note.textContent;note.classList.toggle('error',!!m.error);
+  const notice=Object.entries(DATA.dailyPublicationNotes||{}).filter(([iso])=>iso>=m.from&&iso<=m.to).sort().map(([,s])=>s);
+  const note=el.querySelector('[data-profit-note]');note.textContent=m.error||[m.note,...notice].filter(Boolean).join(' ');note.hidden=!note.textContent;note.classList.toggle('error',!!m.error);
  }
  function pakkomDecorateKpis(gridId,daily){
   const grid=document.getElementById(gridId);
@@ -489,6 +490,11 @@ function applyPakkomCostedOwnerPeriodV1(source,update){
    const dates=update.days.map(x=>x[0]), st=update.projectStornoAppend,old=data.projectStorno?.days||{};
    if(JSON.stringify(Object.keys(st).sort())!==JSON.stringify(dates)||Object.values(st).some(v=>!Number.isFinite(v)||v<0)||dates.some(d=>Object.hasOwn(old,d)))throw Error('Invalid appended storno register');
    data.projectStorno={verifiedFrom:data.projectStorno?.verifiedFrom||dates[0],verifiedThrough:through,days:{...old,...st}};
+  }
+  if(update.dailyPublicationNote){
+   const dates=update.days.map(x=>x[0]), notes=update.dailyPublicationNote;
+   if(Object.entries(notes).some(([day,value])=>!dates.includes(day)||typeof value!=='string'||value.length>500||Object.hasOwn(data.dailyPublicationNotes||{},day)))throw Error('Invalid daily note');
+   data.dailyPublicationNotes={...data.dailyPublicationNotes,...notes};
   }
   if(update.excelChecks){
    for(const [iso,check] of Object.entries(update.excelChecks)){

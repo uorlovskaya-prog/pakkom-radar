@@ -95,8 +95,30 @@ async function main(){
   const rows=d.daily.filter(r=>r.iso===iso),sum=k=>rows.reduce((s,r)=>s+(Number(r[k])||0),0);
   for(const [k,v] of Object.entries({ordersQty:qty,ordersNetRub:net,ordersRub:net/.7,buyoutsQty:buyouts,ads}))assert(Math.abs(sum(k)-v)<1e-5,iso+' '+k);
  }
- assert.equal(d.financialThrough,r.through);assert.equal(d.expensesFrom,'2026-11-12');
- const november=d.daily.filter(x=>x.iso.startsWith('2026-11-'));
+ assert.equal(d.financialThrough,r.through);
+ assert.equal(d.radarFinanceFrom,'2026-11-09');
+ const financeReleases=d.radarFinanceReleases;
+ assert(Array.isArray(financeReleases)&&financeReleases.length>=2);
+ assert.equal(financeReleases[0].through,'01.12.2026');
+ assert.equal(financeReleases.at(-1).through,r.through);
+ const radarAccounts=financeReleases.map(release=>{
+  const e=JSON.parse(read(release.path));assert.equal(e.schema,'pakkom-radar-finance-envelope-v2');
+  assert.equal(e.through,release.through);assert.equal(e.id,release.id);
+  assert.deepEqual(Object.keys(e.payload).sort(),['ciphertext','iv','sha256','wrappedKey']);
+  return e.account;
+ });
+ for(const a of radarAccounts){assert.deepEqual(a,radarAccounts[0]);assert.notEqual(a.publicKey,r.account.publicKey);}
+ for(const row of d.daily.filter(x=>x.radarRowId)){
+  const sources=financeReleases.filter(release=>row.iso>=release.from&&row.iso<=release.through.split('.').reverse().join('-'));
+  assert.equal(sources.length,1,'Missing or overlapping Radar financial coverage for '+row.iso);
+ }
+ assert(d.radarProvisionalDays.includes('2026-12-02'));
+ const day=d.daily.filter(x=>x.iso==='2026-12-02');
+ assert.equal(day.length,260);
+ for(const [k,v] of Object.entries({ordersQty:3648,ordersNetRub:981349.85,buyoutsQty:2750,ads:84009})){
+  assert(Math.abs(day.reduce((acc,row)=>acc+row[k],0)-v)<.001,'December 2 '+k);
+ }
+ const november=d.daily.filter(x=>x.iso.startsWith('2026-11-')&&x.iso<='2026-11-25');
  const sum=(rs,k)=>rs.reduce((s,x)=>s+Number(x[k]||0),0);
  for(const [k,v] of Object.entries({ordersQty:94342,ordersRub:31808961.185714286,buyoutsQty:83416,ads:2100676}))assert(Math.abs(sum(november,k)-v)<.001,'November '+k);
  assert.equal(sum(november.filter(x=>x.iso==='2026-11-18'),'reportBuyoutsQty'),3192);
@@ -110,7 +132,7 @@ async function main(){
  }
  const latest=await owner.context.pakkomLatestReleaseV2(new URL(origin+'management.html'));
  assert.deepEqual(JSON.parse(JSON.stringify(latest)),r);
- console.log('PASS: both lightweight loaders execute; reporting date '+r.through+'; sealed account/base/history unchanged; Radar 06-11 November controls match; reconciled report through 25 November');
+ console.log('PASS: both lightweight loaders execute; reporting date '+r.through+'; sealed account/base/history unchanged; historic controls and appended day match');
  await cryptoRegression(owner);
  const ownerWeeks=require('./owner-weeks-v1.cjs');ownerWeeks();ownerWeeks.november();ownerWeeks.profitStrip();ownerWeeks.monthOverview();
  if(process.argv.includes('--live')){
@@ -119,7 +141,7 @@ async function main(){
    ...read('index.html').matchAll(/fetch\(['"]([^'"]+)['"]/g),
    ...read('management.html').matchAll(/fetch\(['"]([^'"]+)['"]/g)
   ].map(m=>m[1]);
-  const files=[...new Set(['index.html','management.html',...dependencies,config.base,...updatePaths])];
+  const files=[...new Set(['index.html','management.html',...dependencies,config.base,...updatePaths,...financeReleases.map(x=>x.path)])];
   let published=null,last='';
   for(let attempt=0;attempt<24;attempt++){
    try{

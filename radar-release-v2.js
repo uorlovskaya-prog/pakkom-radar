@@ -51,6 +51,21 @@ function applyPakkomRadarExcelV2(source,update,financePath){
  const out={through:update.through,financialThrough:update.through,weeks:d.weeks,daily:d.daily,ordersAmountBasis:'with_commission',ordersCommissionRate:.3,ordersSourceBasis:'after_commission',note:'Заказы с комиссией — оценка по согласованной модели. Выкупы — нетто. ЧП и маржинальность доступны отдельно.',radarReleaseId:update.id,radarSourceSha256:update.sourceSha256,radarFinanceFrom:first,radarFinancePath:financePath,radarUnclassifiedCount:unknown.size};
  return pakkomRadarWriteV2(source,block,out);
 }
+// Keep previously published operations and each sealed finance release intact.
+function appendPakkomRadarExcelV2(source,update,financePath){
+ const block=pakkomRadarBlockV2(source),prior=block.data;
+ const last=prior.through.split('.').reverse().join('-'),next=new Date(last+'T00:00:00Z');
+ next.setUTCDate(next.getUTCDate()+1);
+ if(update.from!==next.toISOString().slice(0,10)||prior.daily.some(r=>r.iso>=update.from))throw Error('Radar append must be contiguous');
+ const result=pakkomRadarBlockV2(applyPakkomRadarExcelV2(source,update,financePath)).data;
+ const priorSeal={id:prior.radarReleaseId,through:prior.through,from:prior.radarFinanceFrom,sourceSha256:prior.radarSourceSha256,path:prior.radarFinancePath};
+ const newSeal={id:result.radarReleaseId,through:result.through,from:update.from,sourceSha256:result.radarSourceSha256,path:financePath};
+ result.daily=prior.daily.concat(result.daily.filter(r=>r.iso>=update.from));
+ result.radarFinanceReleases=[...(prior.radarFinanceReleases||[priorSeal]),newSeal];
+ result.radarFinanceFrom=prior.radarFinanceFrom;
+ result.radarProvisionalDays=[...(prior.radarProvisionalDays||[]),...(update.provisional===true?update.days.map(([iso])=>iso):[])];
+ return pakkomRadarWriteV2(source,block,result);
+}
 function applyPakkomRadarViewV2(source){
  let html=source;
  function once(a,b){if(html.split(a).length!==2)throw Error('Radar view anchor mismatch: '+a.slice(0,100));html=html.replace(a,()=>b)}
@@ -93,14 +108,16 @@ function applyPakkomRadarViewV2(source){
  let radarFinanceOpenV2=false,radarFinanceRowsV2=new Map();
  function renderRadarFinanceNoticeV2(){
   const note=document.getElementById('radarFinanceNoticeV2');if(!note)return;
-  if(!radarFinanceOpenV2){note.textContent='Для актуальной ЧП, ЧП %, ROI и оценки прибыльности открой финансовые показатели. Операционные статусы доступны без кода.';return;}
+  const days=(DATA.radarProvisionalDays||[]).filter(d=>d>=state.from&&d<=state.to);
+  const pending=days.length?' Реклама и ЧП за '+days.map(d=>d.split('-').reverse().join('.')).join(', ')+' предварительные: включены только сопоставленные кампании.':'';
+  if(!radarFinanceOpenV2){note.textContent='Для актуальной ЧП, ЧП %, ROI и оценки прибыльности открой финансовые показатели. Операционные статусы доступны без кода.'+pending;return;}
   const start=DATA.radarFinanceFrom,short=start.split('-').reverse().join('.');
-  note.textContent=state.from<start?'За даты до '+short+' сохранены прежние ROI и ЧП на выкуп. Точные ЧП и ЧП % для смешанного периода не подтверждены. Выбери период с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.';
+  note.textContent=(state.from<start?'За даты до '+short+' сохранены прежние ROI и ЧП на выкуп. Точные ЧП и ЧП % для смешанного периода не подтверждены. Выбери период с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.')+pending;
  }
  function radarBytesV2(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
  async function radarHashV2(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')}
- async function radarDecodeFinanceV2(env,password){
-  if(env.schema!=='pakkom-radar-finance-envelope-v2'||env.id!==DATA.radarReleaseId||env.through!==DATA.through||env.account?.kdf!=='PBKDF2-SHA256'||env.account.iterations!==600000)throw Error('Release mismatch');
+ async function radarDecodeFinanceV2(env,password,release){
+  if(env.schema!=='pakkom-radar-finance-envelope-v2'||env.id!==release.id||env.through!==release.through||env.account?.kdf!=='PBKDF2-SHA256'||env.account.iterations!==600000)throw Error('Release mismatch');
   const enc=new TextEncoder(),sub=crypto.subtle,a=env.account,p=env.payload;
   const material=await sub.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);
   const wrapping=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:radarBytesV2(a.salt),iterations:a.iterations},material,{name:'AES-GCM',length:256},false,['decrypt']);
@@ -111,9 +128,10 @@ function applyPakkomRadarViewV2(source){
   const plain=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   try{if(await radarHashV2(plain)!==p.sha256)throw Error('Checksum mismatch');return JSON.parse(new TextDecoder().decode(plain))}finally{new Uint8Array(plain).fill(0);new Uint8Array(compressed).fill(0)}
  }
- function radarValidateFinanceV2(f){
-  if(f.schema!=='pakkom-radar-profit-v2'||f.id!==DATA.radarReleaseId||f.sourceSha256!==DATA.radarSourceSha256||f.through!==DATA.through||f.from!==DATA.radarFinanceFrom)throw Error('Financial source mismatch');
-  const expect=new Set(DATA.daily.filter(r=>r.radarRowId).map(r=>r.radarRowId)),out=new Map();
+ function radarValidateFinanceV2(f,release){
+  if(f.schema!=='pakkom-radar-profit-v2'||f.id!==release.id||f.sourceSha256!==release.sourceSha256||f.through!==release.through||f.from!==release.from)throw Error('Financial source mismatch');
+  const end=release.through.split('.').reverse().join('-');
+  const expect=new Set(DATA.daily.filter(r=>r.radarRowId&&r.iso>=release.from&&r.iso<=end).map(r=>r.radarRowId)),out=new Map();
   for(const [iso,rows,checks] of f.days){
    const sums=[0,0,0];if(!Array.isArray(rows)||checks.length!==3)throw Error('Invalid financial date');
    for(const [i,row] of rows.entries()){
@@ -132,9 +150,16 @@ function applyPakkomRadarViewV2(source){
   dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault()});
   form.onsubmit=async e=>{e.preventDefault();if(pending)return;pending=true;submit.disabled=true;msg.textContent='Проверяю доступ и данные…';let secret=password.value;password.value='';
    try{
-    const res=await fetch(DATA.radarFinancePath,{cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok)throw Error('Unavailable finance file');
-    const envelope=await res.json(),decoded=await radarDecodeFinanceV2(envelope,secret);secret='';
-    radarFinanceRowsV2=radarValidateFinanceV2(decoded);radarFinanceOpenV2=true;btn.textContent='Закрыть финансовые показатели';dialog.close();
+    const releases=DATA.radarFinanceReleases||[{id:DATA.radarReleaseId,through:DATA.through,from:DATA.radarFinanceFrom,sourceSha256:DATA.radarSourceSha256,path:DATA.radarFinancePath}];
+    const parts=await Promise.all(releases.map(async release=>{
+     const res=await fetch(release.path,{cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok)throw Error('Unavailable finance file');
+     return radarValidateFinanceV2(await radarDecodeFinanceV2(await res.json(),secret,release),release);
+    }));
+    secret='';
+    const combined=new Map();
+    for(const part of parts)for(const [id,row] of part){if(combined.has(id))throw Error('Duplicate financial row');combined.set(id,row);}
+    if(combined.size!==DATA.daily.filter(r=>r.radarRowId).length)throw Error('Incomplete finance chain');
+    radarFinanceRowsV2=combined;radarFinanceOpenV2=true;btn.textContent='Закрыть финансовые показатели';dialog.close();
     if(state.from<DATA.radarFinanceFrom)setRangeV17(DATA.radarFinanceFrom,rangeLastV17,'custom',true);else renderAll();
    }catch(error){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Финансовые показатели';msg.textContent='Не удалось открыть. Проверь код доступа или обнови страницу.';}
    finally{secret='';submit.disabled=false;pending=false;}
@@ -144,4 +169,4 @@ function applyPakkomRadarViewV2(source){
  once('\ninit();\n</script>',code+'\ninit();\nradarBindFinanceV2();\n</script>');
  return html;
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={applyPakkomRadarExcelV2,applyPakkomRadarViewV2};
+if(typeof module!=='undefined'&&module.exports)module.exports={applyPakkomRadarExcelV2,appendPakkomRadarExcelV2,applyPakkomRadarViewV2};
