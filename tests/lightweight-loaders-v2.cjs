@@ -134,6 +134,7 @@ async function main(){
  assert.deepEqual(JSON.parse(JSON.stringify(latest)),r);
  console.log('PASS: both lightweight loaders execute; reporting date '+r.through+'; sealed account/base/history unchanged; historic controls and appended day match');
  await cryptoRegression(owner);
+ require('./owner-storno-v2.cjs');
  const ownerWeeks=require('./owner-weeks-v1.cjs');ownerWeeks();ownerWeeks.november();ownerWeeks.profitStrip();ownerWeeks.monthOverview();
  if(process.argv.includes('--live')){
   // Wait for this exact checked commit to reach Pages; never claim a Git commit is a deployment.

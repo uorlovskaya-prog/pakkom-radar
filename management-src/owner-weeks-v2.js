@@ -284,11 +284,36 @@ function applyPakkomOwnerWeeksV1(source) {
   const entries=Object.entries(DATA.projectStorno?.days||{}).filter(([d,v])=>d>=from&&d<=to&&Number.isFinite(v));
   return entries.length?entries.reduce((sum,[,v])=>sum+v,0):null;
  }
+ function pakkomProfitAfterFines(p){
+  // AO and AK are signed. Both net values already include their reversals.
+  if(!p||p.missing||![p.profit,p.penalties,p.logistics].every(Number.isFinite))return null;
+  return p.profit-p.penalties-p.logistics;
+ }
+ function pakkomStornoLabel(from,to){
+  const first=DATA.projectStorno?.verifiedFrom;
+  const last=DATA.projectStorno?.verifiedThrough;
+  if(!first||!last||to<first||from>last)return 'Сторно расходов';
+  return from<first||to>last?'Сторно за сверенные дни':'Сторно расходов';
+ }
+ function pakkomRenderDailyStorno(){
+  const grid=document.getElementById('dailyKpis');
+  if(!grid||!grid.parentElement||!document.createElement)return;
+  let el=document.getElementById('pakkomDailyStorno');
+  if(!el){el=document.createElement('p');el.id='pakkomDailyStorno';el.className='hint';grid.after(el);}
+  const model=pakkomProfitSummaryModel('selected');
+  el.textContent=model.error?'':[
+   'По проекту за выбранные даты',
+   pakkomStornoLabel(model.from,model.to)+' '+pakkomAmount(model.storno,true),
+   'Штрафы нетто '+pakkomAmount(model.penalties),
+   'ЧП с учётом штрафов '+pakkomAmount(model.afterFines)
+  ].join(' · ');
+  el.hidden=!el.textContent;
+ }
  function pakkomProfitSummaryModel(mode){
   const [from,to]=pakkomProfitRange(mode),p=pakkomProfitWindow(from,to);
   if(!p)return {from,to,error:'Укажи корректный период в пределах отчёта.'};
   const full=p.missing===0,known=p.covered>0;
-  return {from,to,profit:p.profit,penalties:p.penalties,logistics:p.logistics,storno:pakkomStornoWindow(from,to),net:full?p.net:p.knownNet,
+  return {from,to,profit:p.profit,penalties:p.penalties,logistics:p.logistics,storno:pakkomStornoWindow(from,to),net:full?p.net:p.knownNet,afterFines:pakkomProfitAfterFines(p),
    netLabel:DATA.projectExpenses?.penaltiesExcluded?'ЧП без штрафов':full?'Итоговая ЧП':known?'ЧП после учтённых':'Итоговая ЧП',
    note:full?'':known?'Расходы учтены за '+p.covered+' из '+(p.covered+p.missing)+' дн.':'Расходы за этот период не подтверждены.'};
  }
@@ -319,7 +344,7 @@ function applyPakkomOwnerWeeksV1(source) {
   let el=document.getElementById('pakkomProfitStrip');
   if(!el){
    el=document.createElement('div');el.id='pakkomProfitStrip';el.className='project-expenses-summary';el.setAttribute('data-pakkom-project-expenses','weekly-top');
-   el.innerHTML='<label><span class="expense-label">ЧП проекта</span><select aria-label="Период прибыли" data-profit-mode><option value="month">Месяц</option><option value="project">С начала проекта</option><option value="selected">Выбранный период</option><option value="custom">Свои даты</option></select></label><button type="button" class="profit-month-button" data-profit-months aria-haspopup="dialog" aria-controls="pakkomMonthPopover" aria-expanded="false">По месяцам ▾</button><span class="expense-dates" data-profit-dates hidden><input type="date" aria-label="Начало периода прибыли" data-profit-from><span>—</span><input type="date" aria-label="Конец периода прибыли" data-profit-to></span><span class="expense-label" data-profit-period></span><span class="expense-cell"><span class="expense-label">ЧП до расходов</span><b data-profit-value="profit"></b></span><span class="expense-cell"><span class="expense-label">Штрафы</span><b data-profit-value="penalties"></b></span><span class="expense-cell"><span class="expense-label">Логистика</span><b data-profit-value="logistics"></b></span><span class="expense-cell"><span class="expense-label" title="Сторно уже учтено в нетто-расходах">Сторно (с 29.11)</span><b data-profit-value="storno"></b></span><span class="expense-cell expense-net"><span class="expense-label" data-profit-net-label>Итоговая ЧП</span><b data-profit-value="net"></b></span><span class="expense-note" data-profit-note role="status" aria-live="polite" hidden></span>';
+   el.innerHTML='<label><span class="expense-label">ЧП проекта</span><select aria-label="Период прибыли" data-profit-mode><option value="month">Месяц</option><option value="project">С начала проекта</option><option value="selected">Выбранный период</option><option value="custom">Свои даты</option></select></label><button type="button" class="profit-month-button" data-profit-months aria-haspopup="dialog" aria-controls="pakkomMonthPopover" aria-expanded="false">По месяцам ▾</button><span class="expense-dates" data-profit-dates hidden><input type="date" aria-label="Начало периода прибыли" data-profit-from><span>—</span><input type="date" aria-label="Конец периода прибыли" data-profit-to></span><span class="expense-label" data-profit-period></span><span class="expense-cell"><span class="expense-label">ЧП до расходов</span><b data-profit-value="profit"></b></span><span class="expense-cell"><span class="expense-label">Штрафы нетто</span><b data-profit-value="penalties"></b></span><span class="expense-cell"><span class="expense-label">Логистика</span><b data-profit-value="logistics"></b></span><span class="expense-cell"><span class="expense-label" data-profit-storno-label title="Возвраты уже учтены в штрафах и логистике нетто">Сторно</span><b data-profit-value="storno"></b></span><span class="expense-cell expense-net"><span class="expense-label" data-profit-net-label>Итоговая ЧП</span><b data-profit-value="net"></b></span><span class="expense-cell expense-net"><span class="expense-label" title="ЧП до расходов минус логистика и штрафы нетто">ЧП с учётом штрафов</span><b data-profit-value="afterFines"></b></span><span class="expense-note" data-profit-note role="status" aria-live="polite" hidden></span>';
    const heading=[...grid.parentElement.children].find(n=>n!==grid&&/^сводка по неделям\s*$/i.test(n.textContent.trim()));
    if(heading&&/^H[2-6]$/.test(heading.tagName)){
     const header=document.createElement('div');header.className='pakkom-week-heading';
@@ -353,10 +378,11 @@ function applyPakkomOwnerWeeksV1(source) {
   const m=pakkomProfitSummaryModel(pakkomProfitMode);
   const short=d=>String(d||'').split('-').reverse().join('.');
   const period=el.querySelector('[data-profit-period]');period.hidden=custom;period.textContent=m.error?'':short(m.from)+'–'+short(m.to);
-  for(const k of ['profit','penalties','logistics','storno','net']){
+  for(const k of ['profit','penalties','logistics','storno','net','afterFines']){
    const n=m[k],v=el.querySelector('[data-profit-value="'+k+'"]');
-   v.textContent=pakkomAmount(n);v.dataset.ownerTone=pakkomTone(k==='penalties'||k==='logistics'?(Number.isFinite(n)?-n:null):n);
+   v.textContent=pakkomAmount(n,k==='storno');v.dataset.ownerTone=pakkomTone(k==='penalties'||k==='logistics'?(Number.isFinite(n)?-n:null):n);
   }
+  el.querySelector('[data-profit-storno-label]').textContent=pakkomStornoLabel(m.from,m.to);
   el.querySelector('[data-profit-net-label]').textContent=m.netLabel||'Итоговая ЧП';
   const notice=Object.entries(DATA.dailyPublicationNotes||{}).filter(([iso])=>iso>=m.from&&iso<=m.to).sort().map(([,s])=>s);
   const note=el.querySelector('[data-profit-note]');note.textContent=m.error||[m.note,...notice].filter(Boolean).join(' ');note.hidden=!note.textContent;note.classList.toggle('error',!!m.error);
@@ -436,7 +462,10 @@ function applyPakkomOwnerWeeksV1(source) {
     const cpo=pakkomCpo(s),cpoDelta=pakkomDifference(cpo,pakkomCpo(lastWeek));
     const p=pakkomProjectFinancial(from,to),prevProject=p?pakkomProjectFinancial(pakkomWeekShift(from,-7),pakkomWeekShift(to,-7)):null;
     const finance=p?metric(DATA.projectExpenses?.penaltiesExcluded?'ЧП без штрафов · проект':'ЧП итоговая · проект',pakkomValue(pakkomAmount(p.net,true),p.net,'profit'))+metric(DATA.projectExpenses?.penaltiesExcluded?'ЧП до логистики · проект':'ЧП до расходов · проект',pakkomValue(pakkomAmount(p.profit,true),p.profit,'base-profit'))+metric('Штрафы нетто',pakkomValue(pakkomAmount(p.penalties),p.penalties===null?null:-p.penalties,'penalties'))+metric('Логистика нетто',pakkomValue(pakkomAmount(p.logistics),p.logistics===null?null:-p.logistics,'logistics')):metric('ЧП после НДС',pakkomValue(pakkomAmount(s.profit,true),s.profit,'profit'));
-    cards+='<dl>'+finance+metric('Заказы, шт.',num(s.ordersQty))+metric('Сумма заказов',money(s.ordersRub))+metric('Реклама',money(s.ads))+metric('CPO',pakkomValue(pakkomAmount(cpo),cpoDelta===null?null:-cpoDelta,'cpo'))+'</dl>';
+    const storno=pakkomStornoWindow(from,to),afterFines=pakkomProfitAfterFines(p);
+    const adjustments=p?metric(pakkomStornoLabel(from,to),pakkomValue(pakkomAmount(storno,true),storno,'storno'))+
+      (DATA.projectExpenses?.penaltiesExcluded?metric('ЧП с учётом штрафов',pakkomValue(pakkomAmount(afterFines,true),afterFines,'profit')):''):'';
+    cards+='<dl>'+finance+adjustments+metric('Заказы, шт.',num(s.ordersQty))+metric('Сумма заказов',money(s.ordersRub))+metric('Реклама',money(s.ads))+metric('CPO',pakkomValue(pakkomAmount(cpo),cpoDelta===null?null:-cpoDelta,'cpo'))+'</dl>';
     const basis=from!==monday||to!==sunday?'К тем же дням прошлой недели':'К предыдущей неделе';
     cards+='<small>'+basis+' · ЧП '+pakkomChange(pakkomDifference(p?p.net:s.profit,p?prevProject?.net:lastWeek?.profit),'profit')+' · заказы '+pakkomChange(pakkomDifference(s.ordersQty,lastWeek?.ordersQty),'ordersQty')+' · CPO '+pakkomChange(cpoDelta,'cpo')+' · реклама '+pakkomChange(pakkomDifference(s.ads,lastWeek?.ads),'ads')+'</small>';
     if(p&&p.missing)cards+='<small>AK/AO: сверено '+p.covered+' дн.; нет данных за '+p.missing+' дн.</small>';
@@ -460,7 +489,7 @@ function applyPakkomOwnerWeeksV1(source) {
   const decl='function '+name+'(){';
   if(html.includes(decl)){
    const original='pakkomOriginal'+name;
-   html=html.replace(decl,()=>decl+original+'();pakkomDecorateKpis('+JSON.stringify(id)+','+daily+');}function '+original+'(){');
+   html=html.replace(decl,()=>decl+original+'();pakkomDecorateKpis('+JSON.stringify(id)+','+daily+');'+(daily?'pakkomRenderDailyStorno();':'')+'}function '+original+'(){');
   }
  }
  return html;
