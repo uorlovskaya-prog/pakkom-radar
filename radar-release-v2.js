@@ -64,6 +64,11 @@ function appendPakkomRadarExcelV2(source,update,financePath){
  result.radarFinanceReleases=[...(prior.radarFinanceReleases||[priorSeal]),newSeal];
  result.radarFinanceFrom=prior.radarFinanceFrom;
  result.radarProvisionalDays=[...(prior.radarProvisionalDays||[]),...(update.provisional===true?update.days.map(([iso])=>iso):[])];
+ if(update.publicationNotes){
+  const dates=update.days.map(([iso])=>iso),notes=update.publicationNotes;
+  if(typeof notes!=='object'||Array.isArray(notes)||Object.entries(notes).some(([day,value])=>!dates.includes(day)||typeof value!=='string'||value.length>500||Object.hasOwn(prior.radarPublicationNotes||{},day)))throw Error('Invalid Radar publication note');
+  result.radarPublicationNotes={...(prior.radarPublicationNotes||{}),...notes};
+ }else if(prior.radarPublicationNotes)result.radarPublicationNotes=prior.radarPublicationNotes;
  return pakkomRadarWriteV2(source,block,result);
 }
 function applyPakkomRadarViewV2(source){
@@ -109,7 +114,7 @@ function applyPakkomRadarViewV2(source){
  function renderRadarFinanceNoticeV2(){
   const note=document.getElementById('radarFinanceNoticeV2');if(!note)return;
   const days=(DATA.radarProvisionalDays||[]).filter(d=>d>=state.from&&d<=state.to);
-  const pending=days.length?' Реклама и ЧП за '+days.map(d=>d.split('-').reverse().join('.')).join(', ')+' предварительные: включены только сопоставленные кампании.':'';
+  const pending=days.length?' '+days.map(d=>(DATA.radarPublicationNotes||{})[d]||('Реклама и ЧП за '+d.split('-').reverse().join('.')+' предварительные: включены только сопоставленные кампании.')).join(' '):'';
   if(!radarFinanceOpenV2){note.textContent='Для актуальной ЧП, ЧП %, ROI и оценки прибыльности открой финансовые показатели. Операционные статусы доступны без кода.'+pending;return;}
   const start=DATA.radarFinanceFrom,short=start.split('-').reverse().join('.');
   note.textContent=(state.from<start?'За даты до '+short+' сохранены прежние ROI и ЧП на выкуп. Точные ЧП и ЧП % для смешанного периода не подтверждены. Выбери период с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.')+pending;
