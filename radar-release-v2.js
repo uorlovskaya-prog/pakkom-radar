@@ -63,9 +63,16 @@ function appendPakkomRadarExcelV2(source,update,financePath){
  result.daily=prior.daily.concat(result.daily.filter(r=>r.iso>=update.from));
  result.radarFinanceReleases=[...(prior.radarFinanceReleases||[priorSeal]),newSeal];
  result.radarFinanceFrom=prior.radarFinanceFrom;
- result.radarProvisionalDays=[...(prior.radarProvisionalDays||[]),...(update.provisional===true?update.days.map(([iso])=>iso):[])];
+ const dates=update.days.map(([iso])=>iso);
+ let provisionalDays=update.provisional===true?dates:[];
+ if(Object.hasOwn(update,'provisionalDays')){
+  const selected=update.provisionalDays;
+  if(!Array.isArray(selected)||new Set(selected).size!==selected.length||selected.some(day=>!dates.includes(day))||update.provisional!==(selected.length>0))throw Error('Invalid Radar provisional dates');
+  provisionalDays=selected;
+ }
+ result.radarProvisionalDays=[...(prior.radarProvisionalDays||[]),...provisionalDays];
  if(update.publicationNotes){
-  const dates=update.days.map(([iso])=>iso),notes=update.publicationNotes;
+  const notes=update.publicationNotes;
   if(typeof notes!=='object'||Array.isArray(notes)||Object.entries(notes).some(([day,value])=>!dates.includes(day)||typeof value!=='string'||value.length>500||Object.hasOwn(prior.radarPublicationNotes||{},day)))throw Error('Invalid Radar publication note');
   result.radarPublicationNotes={...(prior.radarPublicationNotes||{}),...notes};
  }else if(prior.radarPublicationNotes)result.radarPublicationNotes=prior.radarPublicationNotes;

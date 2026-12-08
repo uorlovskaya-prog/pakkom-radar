@@ -497,6 +497,22 @@ function applyPakkomOwnerWeeksV1(source) {
 
 /* A new owner release can only advance with confirmed costs, VAT and profit. */
 function applyPakkomCostedOwnerPeriodV1(source,update){
+ // The owner confirmed on 08.12 that the five excluded clothing items are not project goods.
+ // Correct only the status text of this already sealed release; retain its financial payload.
+ if(update.id==='owner-daily-20261207-0ecae7942c5b7787d509'){
+  const expected={
+   '2026-12-04':'Данные за 04.12 предварительные: принадлежность пяти новых товаров одежды ещё не подтверждена.',
+   '2026-12-05':'Данные за 05.12 предварительные: принадлежность пяти новых товаров одежды ещё не подтверждена.',
+   '2026-12-06':'Данные за 06.12 предварительные: принадлежность пяти новых товаров одежды ещё не подтверждена.',
+   '2026-12-07':'Данные за 07.12 предварительные: полнота оперативной выгрузки заказов не подтверждена; продажи и выплаты взяты из полной финансовой детализации WB. Принадлежность пяти новых товаров одежды ещё не подтверждена.'
+  };
+  const notes=update.dailyPublicationNote;
+  if(update.expectedThrough==='03.12.2026'&&update.through==='07.12.2026'&&notes&&Object.keys(notes).length===4&&Object.entries(expected).every(([day,value])=>notes[day]===value)){
+   update={...update,dailyPublicationNote:{
+    '2026-12-07':'Данные за 07.12 предварительные: полнота оперативной выгрузки заказов не подтверждена; продажи и выплаты взяты из полной финансовой детализации WB.'
+   }};
+  }
+ }
  for(const [,entries] of update.days){
   for(const row of entries){
    const [buyouts,sales,returns]=row.slice(3,6);
