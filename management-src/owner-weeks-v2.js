@@ -271,7 +271,7 @@ function applyPakkomOwnerWeeksV1(source) {
   panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close(true);}});
   window.addEventListener('resize',place);window.addEventListener('scroll',place,{capture:true,passive:true});
  }
- let pakkomProfitMode='month',pakkomProfitFrom='',pakkomProfitTo='';
+ let pakkomProfitMode='selected',pakkomProfitFrom='',pakkomProfitTo='';
  function pakkomProfitRange(mode){
   const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
   if(mode.startsWith('calendar:')){const month=pakkomMonthRanges().find(r=>r.id===mode.slice(9));return month?[month.from,month.to]:['',''];}
