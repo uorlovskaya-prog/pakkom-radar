@@ -387,6 +387,43 @@ function applyPakkomOwnerWeeksV1(source) {
   const notice=Object.entries(DATA.dailyPublicationNotes||{}).filter(([iso])=>iso>=m.from&&iso<=m.to).sort().map(([,s])=>s);
   const note=el.querySelector('[data-profit-note]');note.textContent=m.error||[m.note,...notice].filter(Boolean).join(' ');note.hidden=!note.textContent;note.classList.toggle('error',!!m.error);
  }
+ function pakkomKpiProfitKind(title){
+  if(/^(?:маржа|маржинальность)(?:$|[\s,%])/.test(title)||/^(?:чп|чистая прибыль)(?:[\s,]*%|\s+в процентах)/.test(title))return 'margin';
+  if(/^(?:чп|чистая прибыль)(?:$|[\s,]|\/).*?(?:на|\/)\s*(?:(?:1|один)\s*)?выкуп/.test(title))return 'per-buyout';
+  if(/^roi(?:$|[\s,%])/.test(title))return 'roi';
+  if(/(?:^sku(?:$|[\s,.])|^(?:количество|число)\s+(?:sku|артикулов)|^артикулов(?:$|[\s,.]))/.test(title))return 'sku';
+  if(/^(?:чп|чистая прибыль)(?:$|[\s,])/.test(title)&&!/[/%]|на заказ|в день|марж|план|прогноз|изменение|бизнес|с уч[её]том штрафов/.test(title))return 'profit';
+  return '';
+ }
+ function pakkomPlaceRangeProfitKpis(grid,cards,s){
+  const found=kind=>cards.find(x=>pakkomKpiProfitKind(x.title)===kind);
+  const profit=found('profit');
+  if(!profit||profit.card.parentElement!==grid)return;
+  const percent=n=>Number.isFinite(n)?new Intl.NumberFormat('ru-RU',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}).format(n):'—';
+  const ratiosOk=Number.isFinite(s.profit);
+  const margin=ratiosOk&&Number.isFinite(s.margin)?s.margin:ratiosOk&&s.revenue>0?s.profit/s.revenue:null;
+  const roi=ratiosOk&&Number.isFinite(s.roi)?s.roi:ratiosOk&&s.cost>0?s.profit/s.cost:null;
+  const perBuyout=ratiosOk&&s.buyoutsQty>0?s.profit/s.buyoutsQty:null;
+  function show(kind,label,value,why){
+   const existing=found(kind);
+   if(existing?.card.parentElement===grid&&existing.value){
+    existing.card.querySelector('.l').textContent=label;
+    existing.value.textContent=value;
+    return existing.card;
+   }
+   const card=document.createElement('div');card.className='kpi';card.dataset.rangeProfitMetric=kind;
+   for(const [cls,text] of [['l',label],['v',value],['d',why]]){
+    const part=document.createElement('div');part.className=cls;part.textContent=text;card.append(part);
+   }
+   return card;
+  }
+  profit.card.querySelector('.l').textContent='Чистая прибыль';
+  const existingRoi=found('roi');
+  const roiCard=existingRoi?.card.parentElement===grid?existingRoi.card:show('roi','ROI',percent(roi),'За выбранный диапазон');
+  profit.card.after(show('margin','ЧП, %',percent(margin),'Доля чистой прибыли в выручке'),roiCard,
+   show('per-buyout','ЧП на 1 выкуп',pakkomAmount(perBuyout),'Чистая прибыль на выкупленную единицу'));
+  for(const entry of cards)if(pakkomKpiProfitKind(entry.title)==='sku'&&entry.card.parentElement===grid)grid.append(entry.card);
+ }
  function pakkomDecorateKpis(gridId,daily){
   const grid=document.getElementById(gridId);
   if(!grid||!pakkomWeekCalendar.length)return;
@@ -406,7 +443,7 @@ function applyPakkomOwnerWeeksV1(source) {
   for(const {card,title,value} of cards){
    if(!value)continue;
    let metric=null;
-   if(/^(чп|чистая прибыль)(?:$|\s)/.test(title)&&!/[/%]|на выкуп|на заказ|в день|марж|план|прогноз|изменение/.test(title)){
+   if(pakkomKpiProfitKind(title)==='profit'||(/^(чп|чистая прибыль)\s+бизнеса/.test(title)&&!/[/%]/.test(title))){
     const business=title.includes('бизнес'),profit=business?DATA.business?.profit:s.profit;
     value.textContent=pakkomAmount(profit,true);value.dataset.ownerTone=pakkomTone(profit);
     if(DATA.projectExpenses){const label=card.querySelector('.l');if(label)label.textContent=DATA.projectExpenses?.penaltiesExcluded?(business?'ЧП бизнеса до логистики, без штрафов':'ЧП до логистики, без штрафов'):business?'ЧП бизнеса до штрафов и логистики':'ЧП до штрафов и логистики';}
@@ -431,6 +468,7 @@ function applyPakkomOwnerWeeksV1(source) {
    line.innerHTML=(metric==='ordersQty'?'Заказы, шт. · ':'')+period+' '+pakkomChange(delta,metric);
    card.append(line);
   }
+  pakkomPlaceRangeProfitKpis(grid,cards,s);
   if(!daily)pakkomHideOrderExplanationIfAvailable();
  }
  function renderWeeks(){
