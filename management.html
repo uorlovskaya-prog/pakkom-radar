@@ -104,15 +104,16 @@ function applyPakkomConfirmedSkuMergeV1(source){
 (async()=>{
  const config=JSON.parse(document.getElementById('pakkom-management-loader').textContent);
  const pageUrl=new URL(document.baseURI);pageUrl.hash='';
- const [sources,identityResp,opsModuleResp,periodModuleResp,weeksResp]=await Promise.all([
+ const [sources,identityResp,opsModuleResp,periodModuleResp,weeksResp,dayChoiceResp]=await Promise.all([
   pakkomReadSourcesV2(config,pageUrl),
   fetch('management-src/sku-identity-owner-v2.js',{cache:'no-store',credentials:'omit',redirect:'error'}),
   fetch('operations-update-v1.js',{cache:'no-store',credentials:'omit',redirect:'error'}),
   fetch('financial-period-v1.js',{cache:'no-store',credentials:'omit',redirect:'error'}),
-  fetch('management-src/owner-weeks-v2.js',{cache:'no-store',credentials:'omit',redirect:'error'})
+  fetch('management-src/owner-weeks-v2.js',{cache:'no-store',credentials:'omit',redirect:'error'}),
+  fetch('date-choice-v1.js',{cache:'no-store',credentials:'omit',redirect:'error'})
  ]);
- if(!identityResp.ok||!opsModuleResp.ok||!periodModuleResp.ok||!weeksResp.ok)throw Error('Identity/operations module unavailable');
- const opsModule=(await opsModuleResp.text()).trim(),periodModule=(await periodModuleResp.text()).trim(),weeks=(await weeksResp.text()).trim();
+ if(!identityResp.ok||!opsModuleResp.ok||!periodModuleResp.ok||!weeksResp.ok||!dayChoiceResp.ok)throw Error('Identity/operations module unavailable');
+ const opsModule=(await opsModuleResp.text()).trim(),periodModule=(await periodModuleResp.text()).trim(),weeks=(await weeksResp.text()).trim(),dayChoice=(await dayChoiceResp.text()).trim();
  let html=sources.base;
  const identity=(await identityResp.text()).trim(),identityBegin='/* PAKKOM_SKU_IDENTITY_NG_V1:',identityEnd="if(typeof module!=='undefined'&&module.exports)module.exports={applyPakkomSkuIdentityNgV1};";
  const ia=html.indexOf(identityBegin),ib=html.indexOf(identityEnd,ia+identityBegin.length);
@@ -123,16 +124,16 @@ function applyPakkomConfirmedSkuMergeV1(source){
  const marker='/* PAKKOM_MANAGEMENT_ACCESS_V10:';
  if(html.split(marker).length!==2)throw Error('Unknown access loader');
  const patch=[pakkomReleaseBlockV2,pakkomMergeReleaseV2,pakkomReadSourcesV2,pakkomLatestReleaseV2,applyPakkomOrdersWithCommissionV2,applyPakkomConfirmedSkuMergeV1].map(fn=>fn.toString()).join('\n');
- html=html.replace(marker,()=>patch+'\n'+opsModule+'\n'+periodModule+'\n'+weeks+'\n'+marker);
+ html=html.replace(marker,()=>patch+'\n'+opsModule+'\n'+periodModule+'\n'+weeks+'\n'+dayChoice+'\n'+marker);
  const updateEntry='function applyPakkomReportDataUpdateV1(source,update){';
  if(html.split(updateEntry).length!==2)throw Error('Unknown report-update entry');
  html=html.replace(updateEntry,updateEntry+"\n if(update.schema==='pakkom-november-week-expenses-v1')return applyPakkomNovemberWeeksV1(source,update);\n if(update.schema==='pakkom-financial-period-v1')return applyPakkomCostedOwnerPeriodV1(source,update);\n if(update.schema==='pakkom-operations-update-v1')return applyPakkomOperationsDataV1(source,update);");
  const early='if(!r.basePayload)return html;';
  if(html.split(early).length!==2)throw Error('Unknown report content entry');
- html=html.replace(early,'if(!r.basePayload)return applyPakkomOwnerWeeksV1(applyPakkomOwnerActualExpensesV1(applyPakkomOrdersWithCommissionV2(applyPakkomConfirmedSkuMergeV1(html))));');
+ html=html.replace(early,'if(!r.basePayload)return applyPakkomDateChoiceV1(applyPakkomOwnerWeeksV1(applyPakkomOwnerActualExpensesV1(applyPakkomOrdersWithCommissionV2(applyPakkomConfirmedSkuMergeV1(html)))));');
  const end=/return html;(\s*\}\s*function\s+display\s*\()/g;
  if((html.match(end)||[]).length!==1)throw Error('Unknown report content boundary');
- html=html.replace(end,'return applyPakkomOwnerWeeksV1(applyPakkomOwnerActualExpensesV1(applyPakkomOrdersWithCommissionV2(applyPakkomConfirmedSkuMergeV1(html))));$1');
+ html=html.replace(end,'return applyPakkomDateChoiceV1(applyPakkomOwnerWeeksV1(applyPakkomOwnerActualExpensesV1(applyPakkomOrdersWithCommissionV2(applyPakkomConfirmedSkuMergeV1(html)))));$1');
  const refresh=/const response=await fetch\(url,[\s\S]*?const next=JSON\.parse\(match\[1\]\);validate\(next\);/g;
  if((html.match(refresh)||[]).length!==1)throw Error('Unknown report refresh loader');
  html=html.replace(refresh,'const next=await pakkomLatestReleaseV2(url);validate(next);');

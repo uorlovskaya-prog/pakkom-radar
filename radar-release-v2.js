@@ -98,6 +98,7 @@ function applyPakkomRadarViewV2(source){
   return s;
  }
  function historicalStatusV11(g){`);
+ once("kpi('CPO',money(m.cpo),'базовый период')","...(state.from===state.to?[kpi('Реклама',money(m.ads),'по выбранным SKU за день')]:[]),kpi('CPO',money(m.cpo),'базовый период')");
  once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ROI',pct(m.roi),'ЧП / себестоимость'),kpi('ЧП / 1 выкуп',money(m.profitPerBuyout),'базовый период')");
  once('<td class="num">${money(m.ordersRub)}</td><td class="num">${num(m.ordersQty)}</td>','<td class="num">${num(m.ordersQty)}</td><td class="num">${money(m.ordersRub)}</td>');
  once('<td class="num">${money(m.ads)}</td><td class="num" title=','<td class="num">${money(m.ads)}</td><td class="num">${pct(m.drr)}</td><td class="num" title=');

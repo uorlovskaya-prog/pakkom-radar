@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — SKU Radar</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю актуальный Radar…</div><script>
 (async()=>{
- const [baseResp,up08Resp,up09Resp,up10Resp,up11Resp,guardResp,opsResp,opsModuleResp,periodResp,period18Resp,period22Resp,period25Resp,period28Resp,periodModuleResp,excelResp,radarViewResp,nextDayResp,appendDayResp,rangeAppendResp,december08Resp]=await Promise.all([
+ const [baseResp,up08Resp,up09Resp,up10Resp,up11Resp,guardResp,opsResp,opsModuleResp,periodResp,period18Resp,period22Resp,period25Resp,period28Resp,periodModuleResp,excelResp,radarViewResp,nextDayResp,appendDayResp,rangeAppendResp,december08Resp,dayChoiceResp]=await Promise.all([
   fetch('index-base-20261105.html',{cache:'no-store'}),
   fetch('data/radar-update-20261108.json',{cache:'no-store'}),
   fetch('data/radar-update-20261109.json',{cache:'no-store'}),
@@ -20,9 +20,10 @@
   fetch('data/radar-excel-20261202.json',{cache:'no-store'}),
   fetch('data/radar-excel-20261203.json',{cache:'no-store'}),
   fetch('data/radar-excel-20261207.json',{cache:'no-store'}),
-  fetch('data/radar-excel-20261208.json',{cache:'no-store'})
+  fetch('data/radar-excel-20261208.json',{cache:'no-store'}),
+  fetch('date-choice-v1.js',{cache:'no-store'})
  ]);
- if(!baseResp.ok||!up08Resp.ok||!up09Resp.ok||!up10Resp.ok||!up11Resp.ok||!guardResp.ok||!opsResp.ok||!opsModuleResp.ok||!periodResp.ok||!period18Resp.ok||!period22Resp.ok||!period25Resp.ok||!period28Resp.ok||!periodModuleResp.ok||!excelResp.ok||!radarViewResp.ok||!nextDayResp.ok||!appendDayResp.ok||!rangeAppendResp.ok||!december08Resp.ok)throw Error('load');
+ if(!baseResp.ok||!up08Resp.ok||!up09Resp.ok||!up10Resp.ok||!up11Resp.ok||!guardResp.ok||!opsResp.ok||!opsModuleResp.ok||!periodResp.ok||!period18Resp.ok||!period22Resp.ok||!period25Resp.ok||!period28Resp.ok||!periodModuleResp.ok||!excelResp.ok||!radarViewResp.ok||!nextDayResp.ok||!appendDayResp.ok||!rangeAppendResp.ok||!december08Resp.ok||!dayChoiceResp.ok)throw Error('load');
  let html=await baseResp.text(),up08=await up08Resp.json(),up09=await up09Resp.json(),up10=await up10Resp.json(),up11=await up11Resp.json();
  const guard=(await guardResp.text()).trim(),guardBegin='/* PAKKOM_SKU_IDENTITY_GUARD_V4_BEGIN',guardEnd='/* PAKKOM_SKU_IDENTITY_GUARD_V4_END */';
  const ga=html.indexOf(guardBegin),gb=html.indexOf(guardEnd,ga+guardBegin.length);
@@ -61,6 +62,8 @@
  html=release.appendVerified(html,rangeAppend,'data/radar-profit-20261207.json');
  const december08=await operations.decode(await december08Resp.json());
  html=release.view(release.appendVerified(html,december08,'data/radar-profit-20261208.json'));
+ const addDayChoice=new Function((await dayChoiceResp.text())+";return applyPakkomDateChoiceV1;")();
+ html=addDayChoice(html);
  document.open();document.write(html);document.close();
 })().catch(error=>{console.error('Pakkom Radar loader:',error.message);document.body.innerHTML='<div class="s">Не удалось загрузить Radar. Обнови страницу.</div>';});
 </script></body></html>
