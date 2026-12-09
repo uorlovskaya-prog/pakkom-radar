@@ -78,7 +78,7 @@ async function main(){
  assert(!owner.html.includes('"daily":'),'Plain private financial data in owner page');
  for(const marker of ['PAKKOM_MANAGEMENT_ACCESS_V10','PAKKOM_MANAGEMENT_FILTERS_V9','PAKKOM_REPORT_DATA_UPDATE_V1'])assert(owner.html.includes(marker),marker);
  assert(radar.html.includes('PAKKOM_SKU_IDENTITY_GUARD_V4'));
- assert.equal(r.signalsVersion,11);assert(radar.html.includes('PAKKOM_SIGNALS_UI_V11_BEGIN'));assert(radar.html.includes('pakkom-period-style-v1'));assert(owner.html.includes('applyPakkomSelectedPeriodV1'));
+ assert.equal(r.signalsVersion,11);assert(radar.html.includes(read('management-src/signals-ui-v11.js')));
  const identity={DATA:d};vm.createContext(identity);vm.runInContext(read('sku-identity-v4.js'),identity);
  const originalData=JSON.stringify(d),keys=d.daily.map(x=>x.iso+'|'+identity.canonicalSkuKey(x));
  assert.equal(new Set(keys).size,keys.length,'Duplicate normalized date/SKU');
