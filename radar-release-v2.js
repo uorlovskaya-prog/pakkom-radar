@@ -98,7 +98,7 @@ function applyPakkomRadarViewV2(source){
   return s;
  }
  function historicalStatusV11(g){`);
- once("kpi('CPO',money(m.cpo),'базовый период')","...(state.from===state.to?[kpi('Реклама',money(m.ads),'по выбранным SKU за день')]:[]),kpi('CPO',money(m.cpo),'базовый период')");
+ once("kpi('CPO',money(m.cpo),'базовый период')","kpi('Реклама',money(m.ads),'за выбранный период'),kpi('CPO',money(m.cpo),'базовый период')");
  once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ROI',pct(m.roi),'ЧП / себестоимость'),kpi('ЧП / 1 выкуп',money(m.profitPerBuyout),'базовый период')");
  once('<td class="num">${money(m.ordersRub)}</td><td class="num">${num(m.ordersQty)}</td>','<td class="num">${num(m.ordersQty)}</td><td class="num">${money(m.ordersRub)}</td>');
  once('<td class="num">${money(m.ads)}</td><td class="num" title=','<td class="num">${money(m.ads)}</td><td class="num">${pct(m.drr)}</td><td class="num" title=');
@@ -173,7 +173,7 @@ function applyPakkomRadarViewV2(source){
     for(const part of parts)for(const [id,row] of part){if(combined.has(id))throw Error('Duplicate financial row');combined.set(id,row);}
     if(combined.size!==DATA.daily.filter(r=>r.radarRowId).length)throw Error('Incomplete finance chain');
     radarFinanceRowsV2=combined;radarFinanceOpenV2=true;btn.textContent='Закрыть финансовые показатели';dialog.close();
-    if(state.from<DATA.radarFinanceFrom)setRangeV17(DATA.radarFinanceFrom,rangeLastV17,'custom',true);else renderAll();
+    renderAll();
    }catch(error){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Финансовые показатели';msg.textContent='Не удалось открыть. Проверь код доступа или обнови страницу.';}
    finally{secret='';submit.disabled=false;pending=false;}
   };

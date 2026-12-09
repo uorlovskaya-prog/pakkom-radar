@@ -1,25 +1,24 @@
-/* Extend the existing date picker only; no data or table rendering is replaced. */
+/* Apply the inclusive From/To range to existing dashboard components. */
 function applyPakkomDateChoiceV1(source){
- const marker='/* PAKKOM_DAY_CHOICE_V1 */';
+ const marker='/* PAKKOM_ACTIVE_RANGE_V1 */';
  if(source.includes(marker)||!source.includes('/* PAKKOM_DATE_RANGE_V17:'))return source;
- const start=" if(preset==='custom')return setRangeV17(state.from,state.to,'custom',render);";
- const init=" for(const id of [ids.from,ids.to])";
  const redraw=' syncRangeV17();if(render)renderAll();return true;';
- if(![start,init,redraw].every(anchor=>source.split(anchor).length===2))return source;
- return source.replace(start,()=>marker+'\n'+start+String.raw`
- if(preset.startsWith('day:')){
-  const day=preset.slice(4);
-  if(!rangeDatesV17.includes(day))return false;
-  return setRangeV17(day,day,preset,render);
- }`)
+ const auto='$(id).onchange=applyRangeInputsV17;';
+ const label=" $('rangeSummaryV17').textContent='Показано: '+rangeLabelV17()+' включительно · Данные доступны: '+rangeLabelV17(rangeFirstV17,rangeLastV17);";
+ if(![redraw,auto,label].every(a=>source.split(a).length===2))return source;
+ return source.replace(label,()=>marker+String.raw`
+ $('rangeSummaryV17').textContent='Показатели за '+rangeLabelV17()+' включительно';
+ $('rangeSummaryV17').hidden=false;`)
  .replace(redraw,()=>String.raw` syncRangeV17();
  if(render){
-  if(from===to&&SIGNAL_SITE_MODE_V11==='owner'&&typeof pakkomProfitMode!=='undefined')pakkomProfitMode='selected';
+  if(SIGNAL_SITE_MODE_V11==='owner'&&typeof pakkomProfitMode!=='undefined')pakkomProfitMode='selected';
   renderAll();
  }
  return true;`)
- .replace(init,()=>String.raw` const dayOptions=rangeDatesV17.slice().reverse().map(d=>'<option value="day:'+d+'">'+rangeDateLabelV17(d)+'</option>').join('');
- $(ids.preset).insertAdjacentHTML('beforeend','<optgroup label="Отдельный день">'+dayOptions+'</optgroup>');
-`+init);
+ // Typing the first bound must not apply or overwrite the second. Enter and Apply remain active.
+ .replace(auto,'$(id).onchange=null;')
+ // Financial/detail renders use applied dates even when the fields contain an unsubmitted draft.
+ .replaceAll("const from=$('dateFrom').value,to=$('dateTo').value;",'const from=state.from,to=state.to;')
+ .replaceAll("const from=$('dateFrom').value,to=$('dateTo').value,",'const from=state.from,to=state.to,');
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={applyPakkomDateChoiceV1};

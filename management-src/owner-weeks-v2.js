@@ -271,7 +271,7 @@ function applyPakkomOwnerWeeksV1(source) {
   panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close(true);}});
   window.addEventListener('resize',place);window.addEventListener('scroll',place,{capture:true,passive:true});
  }
- let pakkomProfitMode='month',pakkomProfitFrom='',pakkomProfitTo='';
+ let pakkomProfitMode='selected',pakkomProfitFrom='',pakkomProfitTo='';
  function pakkomProfitRange(mode){
   const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
   if(mode.startsWith('calendar:')){const month=pakkomMonthRanges().find(r=>r.id===mode.slice(9));return month?[month.from,month.to]:['',''];}
@@ -392,7 +392,7 @@ function applyPakkomOwnerWeeksV1(source) {
   if(!grid||!pakkomWeekCalendar.length)return;
   const cards=[...grid.querySelectorAll('.kpi')].map(card=>({card,title:(card.querySelector('.l')?.textContent||'').trim().toLowerCase(),value:card.querySelector('.v')}));
   if(!cards.length)return;
-  const range=daily?[document.getElementById('dateFrom')?.value,document.getElementById('dateTo')?.value]:[state.from,state.to];
+  const range=[state.from,state.to];
   const week=DATA.weeks?.find(w=>w.key===state.week);
   const from=range[0]||state.from||week?.start||pakkomWeekCalendar[0];
   const to=range[1]||state.to||week?.end||pakkomWeekCalendar.at(-1);
