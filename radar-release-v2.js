@@ -1,4 +1,4 @@
-/* Radar only. Operational data are public; financial calculations remain in a separate encrypted release. */
+/* Radar only. Operational data are public; public KPIs approved 14 Dec 2026. Owner data and prior sealed releases stay separate. */
 function pakkomRadarBlockV2(source){
  const startMarker='<script id="data" type="application/json">', endMarker='</scr'+'ipt>';
  const start=source.indexOf(startMarker)+startMarker.length,end=source.indexOf(endMarker,start);
@@ -48,7 +48,7 @@ function applyPakkomRadarExcelV2(source,update,financePath){
  for(const [key,end] of weeks){const short=s=>s.slice(8)+'.'+s.slice(5,7);d.weeks.push({key,start:key,end,label:short(key)+'–'+short(end)})}
  d.weeks.sort((a,b)=>a.key.localeCompare(b.key));
  // Keep this public release on a strict operational allowlist. No owner financial fields or aggregates are copied.
- const out={through:update.through,financialThrough:update.through,weeks:d.weeks,daily:d.daily,ordersAmountBasis:'with_commission',ordersCommissionRate:.3,ordersSourceBasis:'after_commission',note:'Заказы с комиссией — оценка по согласованной модели. Выкупы — нетто. ЧП и маржинальность доступны отдельно.',radarReleaseId:update.id,radarSourceSha256:update.sourceSha256,radarFinanceFrom:first,radarFinancePath:financePath,radarUnclassifiedCount:unknown.size};
+ const out={through:update.through,financialThrough:update.through,weeks:d.weeks,daily:d.daily,ordersAmountBasis:'with_commission',ordersCommissionRate:.3,ordersSourceBasis:'after_commission',note:'Заказы с комиссией — оценка по согласованной модели. Выкупы — нетто. ЧП и маржинальность за выбранный период.',radarReleaseId:update.id,radarSourceSha256:update.sourceSha256,radarFinanceFrom:first,radarFinancePath:financePath,radarUnclassifiedCount:unknown.size};
  return pakkomRadarWriteV2(source,block,out);
 }
 // Keep previously published operations and each sealed finance release intact.
@@ -101,7 +101,17 @@ function pakkomRadarScenario80(rows,dates,finance){
  const advertisingNet=ads*(100/122);
  return (profit+advertisingNet)/buyouts*(orders*.8)-advertisingNet;
 }
-function applyPakkomRadarViewV2(source){
+function applyPakkomRadarViewV2(source,feed){
+ if(feed){
+  const block=pakkomRadarBlockV2(source),data=block.data,rows=data.daily.filter(r=>r.radarRowId);
+  if(feed.through!==data.through||feed.metrics.length!==rows.length)throw Error('Radar KPI coverage mismatch');
+  data.radarMetrics=rows.map((r,i)=>{
+   const [key,id,p,m,roi]=feed.metrics[i];
+   if(key!==r.radarRowId||id!==(r.nmId||r.sku)||!Number.isFinite(p)||![m,roi].every(x=>x===null||(Number.isFinite(x)&&x!==0)))throw Error('Invalid Radar KPI '+key);
+   return [p,m,roi];
+  });
+  source=pakkomRadarWriteV2(source,block,data);
+ }
  let html=source;
  function once(a,b){if(html.split(a).length!==2)throw Error('Radar view anchor mismatch: '+a.slice(0,100));html=html.replace(a,()=>b)}
  // Keep operational columns and show two financial outcomes in the SKU table.
@@ -113,21 +123,21 @@ function applyPakkomRadarViewV2(source){
   const s=pakkomLegacyAggV2(rows);
   const modern=rows.some(r=>r.radarRowId),legacy=rows.some(r=>!r.radarRowId);
   s.profit=null;s.margin=null;
-  if(!radarFinanceOpenV2){s.roi=null;s.profitPerBuyout=null;return s;}
   if(!modern)return s;
   const values=rows.map(r=>radarFinanceRowsV2.get(r.radarRowId));
   if(legacy||!values.every(Boolean)){s.roi=null;s.profitPerBuyout=null;return s;}
-  const [profit,turnover,cost]=values.reduce((a,r)=>a.map((v,i)=>v+r[i]),[0,0,0]);
-  s.profit=profit;s.margin=turnover>0?profit/turnover:null;s.roi=cost>0?profit/cost:null;s.profitPerBuyout=s.buyoutsQty>0?profit/s.buyoutsQty:null;
+  const profit=values.reduce((a,r)=>a+r[0],0);
+  const ratio=k=>{
+   const weight=values.reduce((a,r)=>r[k]===null?a:a+r[0]/r[k],0);
+   return weight>1e-7?profit/weight:null;
+  };
+  s.profit=profit;s.margin=ratio(1);s.roi=ratio(2);s.profitPerBuyout=s.buyoutsQty>0?profit/s.buyoutsQty:null;
   return s;
  }
  function historicalStatusV11(g){`);
  once("kpi('CPO',money(m.cpo),'базовый период')","kpi('Реклама',money(m.ads),'за выбранный период'),kpi('CPO',money(m.cpo),'базовый период')");
- once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),...(radarFinanceOpenV2?[kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ЧП на 1 выкуп',money(m.profitPerBuyout),'за выбранный период')]:[])");
+ once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ЧП на 1 выкуп',money(m.profitPerBuyout),'за выбранный период')");
  once('<td class="num">${money(m.ordersRub)}</td><td class="num">${num(m.ordersQty)}</td>','<td class="num">${num(m.ordersQty)}</td><td class="num">${money(m.ordersRub)}</td>');
- once('<td class="num">${money(m.ads)}</td><td class="num" title=','<td class="num">${money(m.ads)}</td><td class="num">${pct(m.drr)}</td><td class="num" title=');
- once('COLS.map(head)', 'radarColumnsV6().map(head)');
- html=html.replaceAll('COLS.length','radarColumnsV6().length');
  once('<td class="num">${pct(m.roi)}</td><td class="num">${money(m.profitPerBuyout)}</td>','${radarFinanceCellsV6(m)}');
  once("<span class=\"cpo-dot-v1 cpo-${pakkomCpoLevelV1(m).code}\"></span>${money(m.cpo)}",'${money(m.cpo)} / ${money(m.cpoStd)}');
  once('<div class="box"><h3>Динамика за базовый период</h3>','<div class="box radar-dynamics-v4"><h3>Динамика за выбранный период</h3>');
@@ -147,11 +157,11 @@ function applyPakkomRadarViewV2(source){
  once("$('through').textContent=DATA.through;initRangeV17('all');","$('through').textContent=DATA.through;initRangeV17('last7');");
  once("};initRangeV17('all');$('fCat')","};initRangeV17('last7');$('fCat')");
  once('function renderAll(){renderKpis();renderQueues();renderTable();renderPrioritiesV11()}','function renderAll(){renderKpis();renderQueues();renderTable();renderPrioritiesV11();renderRadarFinanceNoticeV2()}');
- once('<header><div class="meta">Данные по <b id="through"></b></div></header>','<header><div class="meta">Данные по <b id="through"></b></div><button type="button" id="radarFinanceButtonV2">Открыть финансы</button></header><p class="hint" id="radarFinanceNoticeV2" role="status" aria-live="polite"></p><dialog id="radarFinanceDialogV2"><form id="radarFinanceFormV2"><h3>Финансовые показатели Radar</h3><p>Введи пароль Олега для финансов Radar. Пароль от сайта владельца здесь не подходит.</p><label for="radarFinancePasswordV2">Пароль для финансов Radar</label><input id="radarFinancePasswordV2" type="password" autocomplete="current-password" required><p class="hint" id="radarFinanceMessageV2" aria-live="polite"></p><div class="radar-finance-buttons"><button type="button" id="radarFinanceCancelV2">Отмена</button><button type="submit" id="radarFinanceSubmitV2">Открыть</button></div></form></dialog>');
+ once('<header><div class="meta">Данные по <b id="through"></b></div></header>','<header><div class="meta">Данные по <b id="through"></b></div></header><p class="hint" id="radarFinanceNoticeV2" role="status" aria-live="polite"></p>');
  once('</head>',`<style id="radar-finance-v2-css">
  /* Radar-only layout: compact header, single-line signal controls and matched table widths. */
  .wrap>header{gap:8px;padding:0 0 4px;margin-bottom:4px;min-height:0}
- #radarFinanceButtonV2{white-space:nowrap;padding:4px 8px}#radarFinanceNoticeV2{margin:0 0 5px;line-height:1.3}
+ #radarFinanceNoticeV2{font-size:14px;margin:0 0 5px;line-height:1.3}
  .date-range-controls-v17,.filters{gap:5px;padding:5px 6px;margin-bottom:5px;width:fit-content;max-width:100%;box-sizing:border-box}
  .date-range-controls-v17{position:relative}
  .date-range-controls-v17 .fg,.filters .fg{gap:2px}
@@ -185,10 +195,6 @@ function applyPakkomRadarViewV2(source){
  .radar-actual-v4 dd{font-size:13px;font-weight:800;white-space:nowrap;margin:0;font-variant-numeric:tabular-nums}
  .radar-scenario-v4{padding:6px;border:1px solid var(--bd);border-radius:6px}.radar-scenario-v4 p{margin:2px 0}
  .radar-scenario-v4 details{margin-top:4px;font-size:11px;color:var(--mut)}.radar-scenario-v4 summary{cursor:pointer}
- #skuTable .radar-finance-locked-v4{font-size:14px;line-height:1.4;white-space:normal}
- #skuTable .radar-finance-locked-v4 p{margin:5px 0}
- #skuTable .radar-finance-action-v5,#radarFinanceButtonV2,#radarFinanceNoticeV2{font-size:14px}
- .radar-finance-action-v5{display:inline-flex;align-items:center;margin:2px 0 6px;padding:4px 8px}
  .radar-signal-summary-v5{grid-template-columns:minmax(0,1fr)!important}
  #skuTable .radar-signal-summary-v5 .sl{font-size:14px}
  #skuTable .radar-move-v5{margin-top:8px;line-height:1.4;white-space:normal;font-variant-numeric:tabular-nums}
@@ -199,30 +205,24 @@ function applyPakkomRadarViewV2(source){
  #skuTable .radar-actual-v4 dd,#skuTable .radar-scenario-v4 p b{font-size:16px;white-space:normal;overflow-wrap:anywhere}
  #skuTable .radar-scenario-v4{font-size:14px}
   @media(max-width:800px){#skuTable .detailtop{grid-template-columns:minmax(0,1fr)}}
- #radarFinanceDialogV2{background:var(--p,#122039);color:var(--tx,#e7eef8);border:1px solid var(--bd,#35506d);border-radius:10px;padding:20px;max-width:min(420px,calc(100vw - 32px));font:inherit}
- #radarFinanceDialogV2::backdrop{background:#0009}#radarFinanceDialogV2 input{display:block;width:100%;margin-top:5px;box-sizing:border-box}#radarFinanceDialogV2 h3{margin:0 0 8px}#radarFinanceDialogV2 p{white-space:normal;line-height:1.45} .radar-finance-buttons{display:flex;justify-content:flex-end;gap:8px}
  </style></head>`);
  const code=[pakkomRadarScenarioDates,pakkomRadarScenario80].map(fn=>fn.toString()).join('\n')+String.raw`
- let radarFinanceOpenV2=false,radarFinanceRowsV2=new Map();
+ // Aggregate signed daily percentages with their own weights. Null means zero base in this feed.
+ const radarFinanceRowsV2=new Map(DATA.daily.filter(r=>r.radarRowId).map((r,i)=>[r.radarRowId,DATA.radarMetrics[i]]));
  let radarScenarioIndexV3=null;
  function radarShortSignalV4(q,label){
   return ({criticalfall:'Крит. падение',sustainedfall:'Падение 5д',longfall:'Долгое снижение',cporisk:'CPO выше нормы 7д'})[q]||label;
  }
  function radarFinanceMetricHintV5(){
-  if(!radarFinanceOpenV2)return 'Финансовые показатели закрыты. Нажми «Открыть финансы» и введи отдельный пароль Олега для финансов Radar.';
   if(state.from<DATA.radarFinanceFrom)return 'Полные финансовые данные с '+rangeDateLabelV17(DATA.radarFinanceFrom)+'. Выбери диапазон внутри этих дат.';
   return 'За выбранный период. Если нет базы для расчёта, показатель не определён.';
  }
- function radarColumnsV6(){
-  return radarFinanceOpenV2?COLS:COLS.filter(([key])=>key!=='profitPerBuyout'&&key!=='margin');
- }
  function radarFinanceCellsV6(m){
-  if(!radarFinanceOpenV2)return '';
   const cell='<td class="num" title="'+esc(radarFinanceMetricHintV5())+'">';
   return cell+radarFinanceMetricV5(m.profitPerBuyout,money)+'</td>'+cell+radarFinanceMetricV5(m.margin,pct)+'</td>';
  }
  function radarFinanceMetricV5(value,format){
-  return !radarFinanceOpenV2?'':Number.isFinite(value)?format(value):'н/д';
+  return Number.isFinite(value)?format(value):'н/д';
  }
  function radarOrderMovesV5(sig){
   const confirmedDates=new Set(DATA.radarProvisionalDays||[]);
@@ -239,7 +239,6 @@ function applyPakkomRadarViewV2(source){
   return '<div class="sum"><div class="sl">Изменение заказов</div>'+item('2 дня',sig.c2)+item('7 дней',sig.c7)+'</div>';
  }
  function radarFinanceCardV3(g){
-  if(!radarFinanceOpenV2)return '<section class="radar-economics-v3 radar-finance-locked-v4"><b>Финансы товара</b><p>ЧП на 1 выкуп, ЧП в процентах, ROI и прогноз ЧП при 80% выкупа доступны по отдельному паролю Олега для Radar.</p><button type="button" class="radar-finance-action-v5" data-radar-open-finance>Открыть финансы</button></section>';
   const m=g.m;
   const fact='<dl class="radar-actual-v4"><div><dt>ЧП на 1 выкуп</dt><dd>'+radarFinanceMetricV5(m.profitPerBuyout,money)+
     '</dd></div><div><dt>ЧП, %</dt><dd>'+radarFinanceMetricV5(m.margin,pct)+'</dd></div><div><dt>ROI</dt><dd>'+radarFinanceMetricV5(m.roi,pct)+'</dd></div></dl>';
@@ -269,64 +268,11 @@ function applyPakkomRadarViewV2(source){
   const note=document.getElementById('radarFinanceNoticeV2');if(!note)return;
   const days=(DATA.radarProvisionalDays||[]).filter(d=>d>=state.from&&d<=state.to);
   const pending=days.length?' '+days.map(d=>(DATA.radarPublicationNotes||{})[d]||('Реклама и ЧП за '+d.split('-').reverse().join('.')+' предварительные: включены только сопоставленные кампании.')).join(' '):'';
-  if(!radarFinanceOpenV2){note.textContent='ЧП, ROI и сценарий 80% закрыты. Нажми «Открыть финансы» и введи отдельный пароль Олега для финансов Radar.'+pending;return;}
   const start=DATA.radarFinanceFrom,short=start.split('-').reverse().join('.');
   note.textContent=(state.from<start?'Полные фактические показатели доступны с '+short+'. Для точного сравнения выбери даты начиная с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.')+pending;
  }
- function radarBytesV2(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
- async function radarHashV2(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')}
- async function radarDecodeFinanceV2(env,password,release){
-  if(env.schema!=='pakkom-radar-finance-envelope-v2'||env.id!==release.id||env.through!==release.through||env.account?.kdf!=='PBKDF2-SHA256'||env.account.iterations!==600000)throw Error('Release mismatch');
-  const enc=new TextEncoder(),sub=crypto.subtle,a=env.account,p=env.payload;
-  const material=await sub.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);
-  const wrapping=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:radarBytesV2(a.salt),iterations:a.iterations},material,{name:'AES-GCM',length:256},false,['decrypt']);
-  const pkcs8=await sub.decrypt({name:'AES-GCM',iv:radarBytesV2(a.iv),additionalData:enc.encode('pakkom-radar-finance-key-v2')},wrapping,radarBytesV2(a.privateKeyCiphertext));
-  let rsa;try{rsa=await sub.importKey('pkcs8',pkcs8,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}finally{new Uint8Array(pkcs8).fill(0)}
-  const raw=await sub.decrypt({name:'RSA-OAEP'},rsa,radarBytesV2(p.wrappedKey));let aes;try{aes=await sub.importKey('raw',raw,'AES-GCM',false,['decrypt'])}finally{new Uint8Array(raw).fill(0)}
-  const compressed=await sub.decrypt({name:'AES-GCM',iv:radarBytesV2(p.iv),additionalData:enc.encode('pakkom-radar-finance-v2')},aes,radarBytesV2(p.ciphertext));
-  const plain=await new Response(new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  try{if(await radarHashV2(plain)!==p.sha256)throw Error('Checksum mismatch');return JSON.parse(new TextDecoder().decode(plain))}finally{new Uint8Array(plain).fill(0);new Uint8Array(compressed).fill(0)}
- }
- function radarValidateFinanceV2(f,release){
-  if(f.schema!=='pakkom-radar-profit-v2'||f.id!==release.id||f.sourceSha256!==release.sourceSha256||f.through!==release.through||f.from!==release.from)throw Error('Financial source mismatch');
-  const end=release.through.split('.').reverse().join('-');
-  const expect=new Set(DATA.daily.filter(r=>r.radarRowId&&r.iso>=release.from&&r.iso<=end).map(r=>r.radarRowId)),out=new Map();
-  for(const [iso,rows,checks] of f.days){
-   const sums=[0,0,0];if(!Array.isArray(rows)||checks.length!==3)throw Error('Invalid financial date');
-   for(const [i,row] of rows.entries()){
-    const k=iso+'|'+i;if(!expect.has(k)||out.has(k)||row.length!==3||!row.every(Number.isFinite))throw Error('Financial row mismatch');
-    out.set(k,row);for(let j=0;j<3;j++)sums[j]+=row[j];
-   }
-   if(sums.some((v,i)=>!Number.isFinite(checks[i])||Math.abs(v-checks[i])>.011))throw Error('Financial totals mismatch');
-  }
-  if(out.size!==expect.size)throw Error('Incomplete financial data');return out;
- }
- function radarBindFinanceV2(){
-  const btn=document.getElementById('radarFinanceButtonV2'),dialog=document.getElementById('radarFinanceDialogV2'),form=document.getElementById('radarFinanceFormV2'),password=document.getElementById('radarFinancePasswordV2'),msg=document.getElementById('radarFinanceMessageV2'),submit=document.getElementById('radarFinanceSubmitV2');
-  let pending=false;
-  btn.onclick=()=>{if(radarFinanceOpenV2){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Открыть финансы';renderAll();return}msg.textContent='';password.value='';dialog.showModal();password.focus()};
-  document.addEventListener('click',e=>{if(e.target.closest?.('[data-radar-open-finance]')&&!radarFinanceOpenV2)btn.click();});
-  document.getElementById('radarFinanceCancelV2').onclick=()=>{if(!pending)dialog.close()};
-  dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault()});
-  form.onsubmit=async e=>{e.preventDefault();if(pending)return;pending=true;submit.disabled=true;msg.textContent='Проверяю доступ и данные…';let secret=password.value;password.value='';
-   try{
-    const releases=DATA.radarFinanceReleases||[{id:DATA.radarReleaseId,through:DATA.through,from:DATA.radarFinanceFrom,sourceSha256:DATA.radarSourceSha256,path:DATA.radarFinancePath}];
-    const parts=await Promise.all(releases.map(async release=>{
-     const res=await fetch(release.path,{cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok)throw Error('Unavailable finance file');
-     return radarValidateFinanceV2(await radarDecodeFinanceV2(await res.json(),secret,release),release);
-    }));
-    secret='';
-    const combined=new Map();
-    for(const part of parts)for(const [id,row] of part){if(combined.has(id))throw Error('Duplicate financial row');combined.set(id,row);}
-    if(combined.size!==DATA.daily.filter(r=>r.radarRowId).length)throw Error('Incomplete finance chain');
-    radarFinanceRowsV2=combined;radarFinanceOpenV2=true;btn.textContent='Закрыть финансовые показатели';dialog.close();
-    renderAll();
-   }catch(error){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Открыть финансы';msg.textContent='Не удалось открыть. Проверь пароль для финансов Radar или обнови страницу.';}
-   finally{secret='';submit.disabled=false;pending=false;}
-  };
- }
  `;
- once('\ninit();\n</script>',code+'\ninit();\nradarBindFinanceV2();\n</script>');
+ once('\ninit();\n</script>',code+'\ninit();\n</script>');
  return html;
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={applyPakkomRadarExcelV2,appendPakkomRadarExcelV2,applyPakkomRadarViewV2,pakkomRadarScenarioDates,pakkomRadarScenario80};
