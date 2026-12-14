@@ -36,9 +36,12 @@ function check(){
  vm.createContext(c);vm.runInContext(agg+'\n'+code,c);
  const selected=(a,b)=>rows.filter(r=>r.iso>=a&&r.iso<=b);
  c.chosen=selected('2026-12-06','2026-12-10');
- assert.match(vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c),/после ввода кода/);
+ assert.match(vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c),/отдельному паролю Олега/);
  assert.equal(vm.runInContext('agg(chosen).profitPerBuyout',c),null);
- assert.equal(vm.runInContext('radarFinanceMetricV5(null,money)',c),'Под кодом');
+ assert.equal(vm.runInContext('radarFinanceMetricV5(null,money)',c),'');
+ assert.doesNotMatch(html,/Под кодом/);
+ assert.match(html,/radar-move-v5 b span\{font-size:18px/);
+ assert.equal(vm.runInContext('radarFinanceCellsV6({})',c),'');
  c.sig={c2:{valid:true,dO:-.365,cur:{from:'2026-12-11',to:'2026-12-12',ordersQty:395},prev:{from:'2026-12-09',to:'2026-12-10',ordersQty:622}},c7:{valid:true,dO:1.154,cur:{from:'2026-12-06',to:'2026-12-12',ordersQty:1508},prev:{from:'2026-11-29',to:'2026-12-05',ordersQty:700}}};
  const moves=vm.runInContext('radarOrderMovesV5(sig)',c);
  assert.match(moves,/Снижение -36.5%/);assert.match(moves,/Рост \+115.4%/);
@@ -53,7 +56,7 @@ function check(){
  c.chosen=selected('2026-12-13','2026-12-15');
  assert.match(vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c),/4200 ₽/);
  vm.runInContext('radarFinanceOpenV2=false;',c);
- assert.match(vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c),/после ввода кода/);
+ assert.match(vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c),/отдельному паролю Олега/);
  console.log('PASS Radar financial access, actual unit profit and margin, ROI in detail, fixed 80% scenario, incomplete dates skipped');
 }
 if(require.main===module)check();

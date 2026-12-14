@@ -123,10 +123,12 @@ function applyPakkomRadarViewV2(source){
  }
  function historicalStatusV11(g){`);
  once("kpi('CPO',money(m.cpo),'базовый период')","kpi('Реклама',money(m.ads),'за выбранный период'),kpi('CPO',money(m.cpo),'базовый период')");
- once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ЧП на 1 выкуп',money(m.profitPerBuyout),'за выбранный период')");
+ once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),...(radarFinanceOpenV2?[kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ЧП на 1 выкуп',money(m.profitPerBuyout),'за выбранный период')]:[])");
  once('<td class="num">${money(m.ordersRub)}</td><td class="num">${num(m.ordersQty)}</td>','<td class="num">${num(m.ordersQty)}</td><td class="num">${money(m.ordersRub)}</td>');
  once('<td class="num">${money(m.ads)}</td><td class="num" title=','<td class="num">${money(m.ads)}</td><td class="num">${pct(m.drr)}</td><td class="num" title=');
- once('<td class="num">${pct(m.roi)}</td><td class="num">${money(m.profitPerBuyout)}</td>','<td class="num" title="${esc(radarFinanceMetricHintV5())}">${radarFinanceMetricV5(m.profitPerBuyout,money)}</td><td class="num" title="${esc(radarFinanceMetricHintV5())}">${radarFinanceMetricV5(m.margin,pct)}</td>');
+ once('COLS.map(head)', 'radarColumnsV6().map(head)');
+ html=html.replaceAll('COLS.length','radarColumnsV6().length');
+ once('<td class="num">${pct(m.roi)}</td><td class="num">${money(m.profitPerBuyout)}</td>','${radarFinanceCellsV6(m)}');
  once("<span class=\"cpo-dot-v1 cpo-${pakkomCpoLevelV1(m).code}\"></span>${money(m.cpo)}",'${money(m.cpo)} / ${money(m.cpoStd)}');
  once('<div class="box"><h3>Динамика за базовый период</h3>','<div class="box radar-dynamics-v4"><h3>Динамика за выбранный период</h3>');
  once('<div class="box"><h3>Сигналы</h3>','<div class="box radar-signals-v4"><h3>Сигналы</h3>${radarFinanceCardV3(g)}');
@@ -145,7 +147,7 @@ function applyPakkomRadarViewV2(source){
  once("$('through').textContent=DATA.through;initRangeV17('all');","$('through').textContent=DATA.through;initRangeV17('last7');");
  once("};initRangeV17('all');$('fCat')","};initRangeV17('last7');$('fCat')");
  once('function renderAll(){renderKpis();renderQueues();renderTable();renderPrioritiesV11()}','function renderAll(){renderKpis();renderQueues();renderTable();renderPrioritiesV11();renderRadarFinanceNoticeV2()}');
- once('<header><div class="meta">Данные по <b id="through"></b></div></header>','<header><div class="meta">Данные по <b id="through"></b></div><button type="button" id="radarFinanceButtonV2">Открыть финансы</button></header><p class="hint" id="radarFinanceNoticeV2" role="status" aria-live="polite"></p><dialog id="radarFinanceDialogV2"><form id="radarFinanceFormV2"><h3>Финансовые показатели Radar</h3><p>Введи отдельный код доступа. Пароль личного сайта владельца здесь не нужен.</p><label for="radarFinancePasswordV2">Код доступа</label><input id="radarFinancePasswordV2" type="password" autocomplete="current-password" required><p class="hint" id="radarFinanceMessageV2" aria-live="polite"></p><div class="radar-finance-buttons"><button type="button" id="radarFinanceCancelV2">Отмена</button><button type="submit" id="radarFinanceSubmitV2">Открыть</button></div></form></dialog>');
+ once('<header><div class="meta">Данные по <b id="through"></b></div></header>','<header><div class="meta">Данные по <b id="through"></b></div><button type="button" id="radarFinanceButtonV2">Открыть финансы</button></header><p class="hint" id="radarFinanceNoticeV2" role="status" aria-live="polite"></p><dialog id="radarFinanceDialogV2"><form id="radarFinanceFormV2"><h3>Финансовые показатели Radar</h3><p>Введи пароль Олега для финансов Radar. Пароль от сайта владельца здесь не подходит.</p><label for="radarFinancePasswordV2">Пароль для финансов Radar</label><input id="radarFinancePasswordV2" type="password" autocomplete="current-password" required><p class="hint" id="radarFinanceMessageV2" aria-live="polite"></p><div class="radar-finance-buttons"><button type="button" id="radarFinanceCancelV2">Отмена</button><button type="submit" id="radarFinanceSubmitV2">Открыть</button></div></form></dialog>');
  once('</head>',`<style id="radar-finance-v2-css">
  /* Radar-only layout: compact header, single-line signal controls and matched table widths. */
  .wrap>header{gap:8px;padding:0 0 4px;margin-bottom:4px;min-height:0}
@@ -183,12 +185,20 @@ function applyPakkomRadarViewV2(source){
  .radar-actual-v4 dd{font-size:13px;font-weight:800;white-space:nowrap;margin:0;font-variant-numeric:tabular-nums}
  .radar-scenario-v4{padding:6px;border:1px solid var(--bd);border-radius:6px}.radar-scenario-v4 p{margin:2px 0}
  .radar-scenario-v4 details{margin-top:4px;font-size:11px;color:var(--mut)}.radar-scenario-v4 summary{cursor:pointer}
- .radar-finance-locked-v4{margin:6px 0}
+ #skuTable .radar-finance-locked-v4{font-size:14px;line-height:1.4;white-space:normal}
+ #skuTable .radar-finance-locked-v4 p{margin:5px 0}
+ #skuTable .radar-finance-action-v5,#radarFinanceButtonV2,#radarFinanceNoticeV2{font-size:14px}
  .radar-finance-action-v5{display:inline-flex;align-items:center;margin:2px 0 6px;padding:4px 8px}
  .radar-signal-summary-v5{grid-template-columns:minmax(0,1fr)!important}
- .radar-move-v5{margin-top:5px;line-height:1.35}.radar-move-v5 small{display:block;color:var(--mut);margin-top:1px}
- .radar-economics-v3 .radar-actual-v4 dd{font-size:clamp(10px,1vw,13px)}
- @media(max-width:800px){#skuTable .detailtop{grid-template-columns:minmax(0,1fr)}}
+ #skuTable .radar-signal-summary-v5 .sl{font-size:14px}
+ #skuTable .radar-move-v5{margin-top:8px;line-height:1.4;white-space:normal;font-variant-numeric:tabular-nums}
+ #skuTable .radar-move-v5 b,#skuTable .radar-move-v5 b span{font-size:18px;font-weight:750}
+ #skuTable .radar-move-v5 small{display:block;color:inherit;font-size:14px;margin-top:3px}
+ #skuTable .radar-move-v5+.radar-move-v5{border-top:1px solid var(--bd);padding-top:8px}
+ #skuTable .radar-actual-v4 dt{font-size:13px;white-space:normal}
+ #skuTable .radar-actual-v4 dd,#skuTable .radar-scenario-v4 p b{font-size:16px;white-space:normal;overflow-wrap:anywhere}
+ #skuTable .radar-scenario-v4{font-size:14px}
+  @media(max-width:800px){#skuTable .detailtop{grid-template-columns:minmax(0,1fr)}}
  #radarFinanceDialogV2{background:var(--p,#122039);color:var(--tx,#e7eef8);border:1px solid var(--bd,#35506d);border-radius:10px;padding:20px;max-width:min(420px,calc(100vw - 32px));font:inherit}
  #radarFinanceDialogV2::backdrop{background:#0009}#radarFinanceDialogV2 input{display:block;width:100%;margin-top:5px;box-sizing:border-box}#radarFinanceDialogV2 h3{margin:0 0 8px}#radarFinanceDialogV2 p{white-space:normal;line-height:1.45} .radar-finance-buttons{display:flex;justify-content:flex-end;gap:8px}
  </style></head>`);
@@ -199,12 +209,20 @@ function applyPakkomRadarViewV2(source){
   return ({criticalfall:'Крит. падение',sustainedfall:'Падение 5д',longfall:'Долгое снижение',cporisk:'CPO выше нормы 7д'})[q]||label;
  }
  function radarFinanceMetricHintV5(){
-  if(!radarFinanceOpenV2)return 'Финансовые показатели закрыты. Нажми «Открыть финансы» и введи код Radar.';
+  if(!radarFinanceOpenV2)return 'Финансовые показатели закрыты. Нажми «Открыть финансы» и введи отдельный пароль Олега для финансов Radar.';
   if(state.from<DATA.radarFinanceFrom)return 'Полные финансовые данные с '+rangeDateLabelV17(DATA.radarFinanceFrom)+'. Выбери диапазон внутри этих дат.';
   return 'За выбранный период. Если нет базы для расчёта, показатель не определён.';
  }
+ function radarColumnsV6(){
+  return radarFinanceOpenV2?COLS:COLS.filter(([key])=>key!=='profitPerBuyout'&&key!=='margin');
+ }
+ function radarFinanceCellsV6(m){
+  if(!radarFinanceOpenV2)return '';
+  const cell='<td class="num" title="'+esc(radarFinanceMetricHintV5())+'">';
+  return cell+radarFinanceMetricV5(m.profitPerBuyout,money)+'</td>'+cell+radarFinanceMetricV5(m.margin,pct)+'</td>';
+ }
  function radarFinanceMetricV5(value,format){
-  return !radarFinanceOpenV2?'Под кодом':Number.isFinite(value)?format(value):'н/д';
+  return !radarFinanceOpenV2?'':Number.isFinite(value)?format(value):'н/д';
  }
  function radarOrderMovesV5(sig){
   const confirmedDates=new Set(DATA.radarProvisionalDays||[]);
@@ -221,12 +239,11 @@ function applyPakkomRadarViewV2(source){
   return '<div class="sum"><div class="sl">Изменение заказов</div>'+item('2 дня',sig.c2)+item('7 дней',sig.c7)+'</div>';
  }
  function radarFinanceCardV3(g){
+  if(!radarFinanceOpenV2)return '<section class="radar-economics-v3 radar-finance-locked-v4"><b>Финансы товара</b><p>ЧП на 1 выкуп, ЧП в процентах, ROI и прогноз ЧП при 80% выкупа доступны по отдельному паролю Олега для Radar.</p><button type="button" class="radar-finance-action-v5" data-radar-open-finance>Открыть финансы</button></section>';
   const m=g.m;
   const fact='<dl class="radar-actual-v4"><div><dt>ЧП на 1 выкуп</dt><dd>'+radarFinanceMetricV5(m.profitPerBuyout,money)+
     '</dd></div><div><dt>ЧП, %</dt><dd>'+radarFinanceMetricV5(m.margin,pct)+'</dd></div><div><dt>ROI</dt><dd>'+radarFinanceMetricV5(m.roi,pct)+'</dd></div></dl>';
   const open='<section class="radar-economics-v3" aria-label="Экономика товара за выбранный период">'+fact;
-  if(!radarFinanceOpenV2)return open+'<div class="radar-scenario-v4"><b>Чистая прибыль при 80% выкупа</b><p class="hint radar-finance-locked-v4">Доступна после ввода кода.</p></div>'+
-    '<button type="button" class="radar-finance-action-v5" data-radar-open-finance>Открыть финансы</button></section>';
   const rangeHint=state.from<DATA.radarFinanceFrom?'<p class="hint">'+esc(radarFinanceMetricHintV5())+'</p>':'';
   if(!radarScenarioIndexV3){
    const dates=pakkomRadarScenarioDates(DATA), chosen=new Set(dates), bySku=new Map();
@@ -252,7 +269,7 @@ function applyPakkomRadarViewV2(source){
   const note=document.getElementById('radarFinanceNoticeV2');if(!note)return;
   const days=(DATA.radarProvisionalDays||[]).filter(d=>d>=state.from&&d<=state.to);
   const pending=days.length?' '+days.map(d=>(DATA.radarPublicationNotes||{})[d]||('Реклама и ЧП за '+d.split('-').reverse().join('.')+' предварительные: включены только сопоставленные кампании.')).join(' '):'';
-  if(!radarFinanceOpenV2){note.textContent='ЧП, ROI и сценарий 80% закрыты. Нажми «Открыть финансы» и введи код Radar.'+pending;return;}
+  if(!radarFinanceOpenV2){note.textContent='ЧП, ROI и сценарий 80% закрыты. Нажми «Открыть финансы» и введи отдельный пароль Олега для финансов Radar.'+pending;return;}
   const start=DATA.radarFinanceFrom,short=start.split('-').reverse().join('.');
   note.textContent=(state.from<start?'Полные фактические показатели доступны с '+short+'. Для точного сравнения выбери даты начиная с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.')+pending;
  }
@@ -304,7 +321,7 @@ function applyPakkomRadarViewV2(source){
     if(combined.size!==DATA.daily.filter(r=>r.radarRowId).length)throw Error('Incomplete finance chain');
     radarFinanceRowsV2=combined;radarFinanceOpenV2=true;btn.textContent='Закрыть финансовые показатели';dialog.close();
     renderAll();
-   }catch(error){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Открыть финансы';msg.textContent='Не удалось открыть. Проверь код доступа или обнови страницу.';}
+   }catch(error){radarFinanceOpenV2=false;radarFinanceRowsV2.clear();btn.textContent='Открыть финансы';msg.textContent='Не удалось открыть. Проверь пароль для финансов Radar или обнови страницу.';}
    finally{secret='';submit.disabled=false;pending=false;}
   };
  }
