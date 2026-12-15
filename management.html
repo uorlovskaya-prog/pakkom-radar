@@ -98,6 +98,13 @@ function applyPakkomConfirmedSkuMergeV1(source){
   r.roi=Number.isFinite(r.profit)&&r.cost?r.profit/r.cost:null;
   r.profitPerBuyout=Number.isFinite(r.profit)&&r.buyoutsQty?r.profit/r.buyoutsQty:null;
  }
+ // The owner UI sorts both filter lists before rendering any totals or SKU rows.
+ // Catalog labels are optional. Never drop financial rows for missing display fields.
+ for(const row of out){
+  for(const field of ['category','subcategory']){
+   if(typeof row[field]!=='string'||!row[field].trim())row[field]='Не определено';
+  }
+ }
  d.daily=out;
  const json=JSON.stringify(d).replace(/</g,'\\u003c');return source.slice(0,a+open.length)+json+source.slice(b);
 }

@@ -27,7 +27,7 @@ async function cryptoRegression(owner){
  const wrapping=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},material,{name:'AES-GCM',length:256},false,['encrypt']);
  const account={kdf:'PBKDF2-SHA256',iterations:600000,salt:b64(salt),iv:b64(iv),publicKey:b64(await sub.exportKey('spki',keys.publicKey)),privateKeyCiphertext:b64(await sub.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('pakkom-management-key-v1')},wrapping,await sub.exportKey('pkcs8',keys.privateKey)))};
  async function seal(text){const raw=rand(32),iv=rand(12),aes=await sub.importKey('raw',raw,'AES-GCM',false,['encrypt']);return {iv:b64(iv),wrappedKey:b64(await sub.encrypt({name:'RSA-OAEP'},keys.publicKey,raw)),ciphertext:b64(await sub.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('pakkom-management-dashboard-v1')},aes,gzipSync(text))),sha256:createHash('sha256').update(text).digest('hex')};}
- const row=day=>({iso:'2026-11-'+day,date:day+'.11.2026',sku:'Synthetic product',nmId:'999999999',ordersQty:2,ordersRub:70,ordersNetRub:70,ads:7,profit:10,buyoutsQty:1,cost:20,packing:3,vat:2,revenue:50});
+ const row=day=>({iso:'2026-11-'+day,date:day+'.11.2026',sku:'Synthetic product',category:day==='05'?null:'Посуда',subcategory:day==='06'?'  ':day==='07'?null:'Тарелки',nmId:'999999999',ordersQty:2,ordersRub:70,ordersNetRub:70,ads:7,profit:10,buyoutsQty:1,cost:20,packing:3,vat:2,revenue:50});
  const baseData={through:'04.11.2026',daily:[row('04')],business:{ordersRub:70,ads:7},skuTotals:{ordersRub:70,ads:7,drr:.1},weeks:[],controlDaily:{}};
  const frame='<html><body><script id="data" type="application/json">'+JSON.stringify(baseData)+'</script><p>Synthetic private content</p></body></html>';
  const update=(from,to,days)=>({schema:'pakkom-report-data-update-v1',id:'synthetic-'+to,expectedThrough:from+'.11.2026',through:to+'.11.2026',replacements:[],insertions:days.map(row),dailyChecks:days.map(d=>({iso:'2026-11-'+d,rows:1,sums:{ordersQty:2,ordersNetRub:70,ordersRub:70,ads:7}})),weeks:[],business:{},controlDaily:{}});
@@ -52,6 +52,12 @@ async function cryptoRegression(owner){
  el('password').value=secret;await el('login').onsubmit({preventDefault(){}});assert.equal(el('gate').hidden,true,'Valid login failed');assert.equal(el('password').value,'');
  assert(shared.value?.key&&shared.value.key.extractable===false,'Remembered key must be non-extractable');
  let d=block(el('board').srcdoc,'data');assert.equal(d.through,'08.11.2026');assert.equal(d.daily.length,5);assert(d.daily.every(r=>r.ordersRub===100&&r.ordersNetRub===70&&r.drr===.07));
+ // Startup must fill both lists before the first KPI and SKU render.
+ for(const field of ['category','subcategory']){
+  const labels=[...new Set(d.daily.map(r=>r[field]))].sort((a,b)=>a.localeCompare(b,'ru'));
+  assert(labels.includes('Не определено')&&labels.length===2);
+ }
+ assert.equal(d.daily.reduce((sum,r)=>sum+r.profit,0),50);
  const restored=await context();assert.equal(restored.el('gate').hidden,true,'Remembered login failed');
  await el('refresh').onclick();assert.equal(el('status').textContent,'У вас актуальная версия');
  external={through:'09.11.2026',payload:await seal(JSON.stringify(update('05','09',['06','07','08','09'])))};
