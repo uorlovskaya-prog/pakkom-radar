@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {applyPakkomDateChoiceV1}=require('../date-choice-v1');
+const dates=fs.readFileSync(__dirname+'/../management-src/date-range-ui-v17.js','utf8');
+const source=applyPakkomDateChoiceV1('function detail(g){return g}\n'+dates);
+const render=vm.runInNewContext(source.slice(0,source.indexOf('/* PAKKOM_DATE_RANGE_V17:'))+';detail');
+const table=rows=>'<table><tr><th>Дата</th></tr>'+rows.map(r=>'<tr><td>'+r+'</td><td>'+r.slice(0,2)+'</td></tr>').join('')+'</table>';
+const weeks=table(['01.12–07.12','24.11–30.11']);
+const expected=table(['14.12.2026','01.12.2026','30.11.2026'])+weeks;
+assert.equal(render(table(['30.11.2026','01.12.2026','14.12.2026'])+weeks),expected);
+assert.equal(render(expected),expected);
+assert.equal(render(table(['01.12.2026'])),table(['01.12.2026']));

@@ -6,6 +6,24 @@ function applyPakkomDateChoiceV1(source){
  const auto='$(id).onchange=applyRangeInputsV17;';
  const label=" $('rangeSummaryV17').textContent='Показано: '+rangeLabelV17()+' включительно · Данные доступны: '+rangeLabelV17(rangeFirstV17,rangeLastV17);";
  if(![redraw,auto,label].every(a=>source.split(a).length===2))return source;
+ // Only reorder complete day rows inside the owner's expanded SKU, never the source series.
+ source=source.replace('function detail(g){',()=>String.raw`
+function detail(g){
+ const markup=ownerSkuDetailMarkup(g);
+ const dateKey=row=>{
+  const m=row.match(/^<tr\b[^>]*>\s*<td\b[^>]*>\s*(\d{2})\.(\d{2})\.(\d{4})\s*<\/td>/i);
+  return m?m[3]+m[2]+m[1]:null;
+ };
+ return markup.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi,table=>{
+  const rowPattern=/<tr\b[^>]*>[\s\S]*?<\/tr>/gi;
+  const rows=(table.match(rowPattern)||[]).filter(dateKey);
+  if(rows.length<2)return table;
+  rows.sort((a,b)=>dateKey(b).localeCompare(dateKey(a)));
+  let i=0;
+  return table.replace(rowPattern,row=>dateKey(row)?rows[i++]:row);
+ });
+}
+function ownerSkuDetailMarkup(g){`);
  return source.replace(label,()=>marker+String.raw`
  $('rangeSummaryV17').textContent='Показатели за '+rangeLabelV17()+' включительно';
  $('rangeSummaryV17').hidden=false;`)
