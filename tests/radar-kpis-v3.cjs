@@ -21,7 +21,7 @@ function check(){
  assert.match(html,/<div class="box radar-signals-v4"><h3>Сигналы<\/h3>\$\{radarFinanceCardV3\(g\)\}/);
  assert.match(html,/\.quickbar,#queues\{[^}]*flex-wrap:nowrap/);
  const dynamics=html.match(/function detail\(g,sig\)\{[^\n]*?let d='(<table>.*?)';/)[1];
- assert.equal((dynamics.match(/<th>/g)||[]).length,8);
+ assert.equal((dynamics.match(/<th>/g)||[]).length,7);
  assert.doesNotMatch(dynamics,/ЧП|ROI/);
  assert.match(html,/initRangeV17\('last7'\)/);
  assert.match(html,/\$\{radarOrderMovesV5\(sig\)\}/);
@@ -30,11 +30,18 @@ function check(){
  assert.doesNotMatch(mainRow,/cpo-dot-v1/);
 
 
+ assert.equal((mainRow.match(/<td[ >]/g)||[]).length+2,(cols.match(/\['/g)||[]).length,'Each header has a matching value, with two financial cells');
+ assert.match(mainRow,/pct\(m.drr\).*money\(m.cpo\).*radarFinanceCellsV6/);
+ assert.doesNotMatch(html.match(/function renderKpis[\s\S]*?function setQuick/)[0],/money\(|m.drr|m.ads/);
+ data.daily.unshift({iso:'2026-11-30',buyoutsQty:5,ordersQty:6,nmId:'1'});
+ data.radarHistory=[[50,.05,.2]];
  const agg=html.match(/function agg\(rows\)\{\n[\s\S]*?\n \}\n function historicalStatusV11/)[0].split('\n function historicalStatusV11')[0];
  const code=html.slice(html.lastIndexOf('function pakkomRadarScenarioDates('),html.lastIndexOf('\ninit();\n</script>'));
  const c={DATA:data,state:{from:'2026-12-10',to:'2026-12-17'},num:n=>String(n),rangeDateLabelV17:x=>x,money:n=>Number.isFinite(n)?n+' ₽':'—',pct:n=>Number.isFinite(n)?String(Math.round(n*1000)/10)+'%':'—',rowKey:r=>r.nmId,esc:s=>s,finance,rows,
   pakkomLegacyAggV2:r=>({ordersQty:r.reduce((a,x)=>a+x.ordersQty,0),buyoutsQty:r.reduce((a,x)=>a+x.buyoutsQty,0),buyout:.5,roi:7,profitPerBuyout:12})};
  vm.createContext(c);vm.runInContext(agg+'\n'+code,c);
+ const mixed=vm.runInContext('agg(DATA.daily.slice(0,2))',c);
+ assert.equal(mixed.profitPerBuyout,20);assert.equal(mixed.roi,.4);assert.equal(mixed.margin,.1);
  const selected=(a,b)=>rows.filter(r=>r.iso>=a&&r.iso<=b);
  c.chosen=selected('2026-12-06','2026-12-10');
  assert.doesNotMatch(html,/Под кодом|Открыть финансы|type="password"/);
@@ -48,7 +55,7 @@ function check(){
  assert.equal(vm.runInContext('agg(chosen).margin',c),.15);
  const sample=vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c);
  assert.match(sample,/Чистая прибыль при 80% выкупа/);assert.match(sample,/4200 ₽/);
- assert.match(sample,/Предварительные дни пропущены/);assert.match(sample,/<dt>ROI<\/dt><dd>60%/);assert.match(sample,/<dt>ЧП на 1 выкуп<\/dt><dd>30 ₽/);assert.match(sample,/<dt>ЧП, %<\/dt><dd>15%/);
+ assert.match(sample,/Предварительные дни пропущены/);assert.match(sample,/<dt>ROI<\/dt><dd>60%/);assert.match(sample,/<dt>ЧП на 1 выкуп<\/dt><dd>30,00 ₽/);assert.match(sample,/<dt>ЧП, %<\/dt><dd>15%/);
  c.chosen=selected('2026-12-13','2026-12-15');
  assert.match(vm.runInContext("radarFinanceCardV3({key:'1',m:agg(chosen)})",c),/4200 ₽/);
  console.log('PASS Radar financial access, actual unit profit and margin, ROI in detail, fixed 80% scenario, incomplete dates skipped');

@@ -110,22 +110,29 @@ function applyPakkomRadarViewV2(source,feed){
    if(key!==r.radarRowId||id!==(r.nmId||r.sku)||!Number.isFinite(p)||![m,roi].every(x=>x===null||(Number.isFinite(x)&&x!==0)))throw Error('Invalid Radar KPI '+key);
    return [p,m,roi];
   });
+  const early=data.daily.filter(r=>!r.radarRowId);
+  if(early.length!==feed.history.length)throw Error('Missing historical KPIs');
+  data.radarHistory=early.map((r,i)=>{
+   const [day,id,p,m,roi]=feed.history[i];
+   if(day!==r.iso||id!==(r.nmId||r.sku)||!Number.isFinite(p)||![m,roi].every(x=>x===null||(Number.isFinite(x)&&x!==0)))throw Error('Historical KPI mismatch '+day);
+   return [p,m,roi];
+  });
   source=pakkomRadarWriteV2(source,block,data);
  }
  let html=source;
  function once(a,b){if(html.split(a).length!==2)throw Error('Radar view anchor mismatch: '+a.slice(0,100));html=html.replace(a,()=>b)}
  // Keep operational columns and show two financial outcomes in the SKU table.
  once("['ordersRub','Заказы с комиссией WB, ₽'],['ordersQty','Заказы шт.']","['ordersQty','Заказы, шт.'],['ordersRub','Заказы, ₽ (оценка)']");
- once("['ads','Реклама'],['cpo','CPO'],['roi','ROI'],['profitPerBuyout','ЧП / 1 выкуп']","['ads','Реклама'],['drr','ДРР, %'],['cpo','CPO / норма'],['profitPerBuyout','ЧП на 1 выкуп, ₽'],['margin','ЧП, %']");
- once("'buyout','ads','cpo','roi','profitPerBuyout'","'buyout','ads','drr','cpo','profitPerBuyout','margin'");
+ once("['ads','Реклама'],['cpo','CPO'],['roi','ROI'],['profitPerBuyout','ЧП / 1 выкуп']","['drr','ДРР, %'],['cpo','CPO / норма'],['profitPerBuyout','ЧП на 1 выкуп, ₽'],['margin','ЧП, %']");
+ once("'buyout','ads','cpo','roi','profitPerBuyout'","'buyout','drr','cpo','profitPerBuyout','margin'");
  once('function agg(rows){','function pakkomLegacyAggV2(rows){');
  once('function historicalStatusV11(g){',`function agg(rows){
   const s=pakkomLegacyAggV2(rows);
-  const modern=rows.some(r=>r.radarRowId),legacy=rows.some(r=>!r.radarRowId);
+
   s.profit=null;s.margin=null;
-  if(!modern)return s;
-  const values=rows.map(r=>radarFinanceRowsV2.get(r.radarRowId));
-  if(legacy||!values.every(Boolean)){s.roi=null;s.profitPerBuyout=null;return s;}
+
+  const values=rows.map(r=>r.radarRowId?radarFinanceRowsV2.get(r.radarRowId):radarHistory.get(r));
+  if(!values.every(Boolean)){s.roi=null;s.profitPerBuyout=null;return s;}
   const profit=values.reduce((a,r)=>a+r[0],0);
   const ratio=k=>{
    const weight=values.reduce((a,r)=>r[k]===null?a:a+r[0]/r[k],0);
@@ -135,12 +142,25 @@ function applyPakkomRadarViewV2(source,feed){
   return s;
  }
  function historicalStatusV11(g){`);
- once("kpi('CPO',money(m.cpo),'базовый период')","kpi('Реклама',money(m.ads),'за выбранный период'),kpi('CPO',money(m.cpo),'базовый период')");
- once("kpi('ROI',pct(m.roi),'базовый период')","kpi('ДРР',pct(m.drr),'реклама / оценка заказов'),kpi('ЧП товаров',money(m.profit),'без штрафов, до отдельной логистики'),kpi('ЧП, %',pct(m.margin),'ЧП / выручка'),kpi('ЧП на 1 выкуп',money(m.profitPerBuyout),'за выбранный период')");
+ const kpis=html.match(/function renderKpis\(\)\{[^\n]+/)[0];
+ once(kpis,`function renderKpis(){
+  const gs=groups(baseRows());
+  const defs=[['urgentfall','Срочное падение',2,'bad'],['systemfall','Системное падение',7,'warn'],['stronggrowth','Сильный рост',2,'good'],['systemgrowth','Системный рост',7,'cyan']];
+  $('kpis').innerHTML=defs.map(([key,label,n,tone])=>{
+   const count=gs.filter(g=>signalMatchesV11(signal(g),key)).length;
+   return '<button type="button" class="kpi" data-move="'+key+'" aria-pressed="'+(state.quick===key)+'"><span>'+label+' · '+n+' '+(n===2?'дня':'дней')+'</span><b class="'+tone+'">'+count+' SKU</b></button>';
+  }).join('');
+  document.querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>setQuick(state.quick===b.dataset.move?'all':b.dataset.move));
+ }`);
+ once('<td class="num">${money(m.ads)}</td>','<td class="num">${pct(m.drr)}</td>');
+ once('state.from=from;state.to=to;state.expanded=null;','state.from=from;state.to=to;');
+ once('function renderTable(){const gs=getGroups();', 'function renderTable(){const gs=getGroups();if(gs.length===1&&state.search&&state.search!==lastRadarSearch){state.expanded=gs[0].key}lastRadarSearch=state.search;');
+ once('const all=groups(DATA.daily.filter(filtersOk)),defs','const all=groups(baseRows()),defs');
+ once('${signalEvidenceV11(g)}','${signalEvidenceV11(g).replace(/Расход: [^<]+?Стандарт:/,"Стандарт:")}');
  once('<td class="num">${money(m.ordersRub)}</td><td class="num">${num(m.ordersQty)}</td>','<td class="num">${num(m.ordersQty)}</td><td class="num">${money(m.ordersRub)}</td>');
  once('<td class="num">${pct(m.roi)}</td><td class="num">${money(m.profitPerBuyout)}</td>','${radarFinanceCellsV6(m)}');
  once("<span class=\"cpo-dot-v1 cpo-${pakkomCpoLevelV1(m).code}\"></span>${money(m.cpo)}",'${money(m.cpo)} / ${money(m.cpoStd)}');
- once('<div class="box"><h3>Динамика за базовый период</h3>','<div class="box radar-dynamics-v4"><h3>Динамика за выбранный период</h3>');
+ once('<div class="box"><h3>Динамика за базовый период</h3>','<div class="box radar-dynamics-v4"><h3>Динамика · ${rangeLabelV17()}</h3>');
  once('<div class="box"><h3>Сигналы</h3>','<div class="box radar-signals-v4"><h3>Сигналы</h3>${radarFinanceCardV3(g)}');
  once("const count=all.filter(g=>signalMatchesV11(signal(g),q)).length;return `<button class=\"q ${state.quick===q?'on':''}\" data-q=\"${q}\"><b>${label}</b><span>${count} SKU</span></button>`","const count=all.filter(g=>signalMatchesV11(signal(g),q)).length;return `<button class=\"q ${state.quick===q?'on':''}\" data-q=\"${q}\" title=\"${esc(label)} · ${count} SKU\"><b>${esc(radarShortSignalV4(q,label))}</b><span>${count}</span></button>`");
  for(const [key,original,short] of [
@@ -148,10 +168,10 @@ function applyPakkomRadarViewV2(source,feed){
   ['urgentfall','Срочное падение 2д','Падение 2д'],['systemfall','Систематическое падение 7д','Падение 7д'],
   ['stronggrowth','Сильный рост 2д','Рост 2д'],['systemgrowth','Систематический рост 7д','Рост 7д'],['scale','Кандидат на рост','К росту']
  ])once('<button class="quick" data-q="'+key+'">'+original+'</button>','<button class="quick" data-q="'+key+'" title="'+original+'">'+short+'</button>');
- once("const rows=DATA.daily.filter(r=>rowKey(r)===g.key&&r.iso>=state.from&&r.iso<=state.to).sort((a,b)=>b.iso.localeCompare(a.iso));let d=",`const byDay=new Map();for(const r of DATA.daily.filter(r=>rowKey(r)===g.key&&r.iso>=state.from&&r.iso<=state.to)){if(!byDay.has(r.iso))byDay.set(r.iso,[]);byDay.get(r.iso).push(r)}const rows=[...byDay].sort((a,b)=>b[0].localeCompare(a[0])).map(([iso,rs])=>({...agg(rs),iso,date:rs[0].date}));let d=`);
- once('<th>Дата</th><th>Заказы с комиссией WB, ₽</th><th>Заказы</th><th>Выкуп</th><th>Реклама</th><th>CPO</th><th>Статус рекламы</th><th>ROI</th><th>ЧП / 1 выкуп</th>','<th>Дата</th><th>Заказы, шт.</th><th>Заказы, ₽</th><th>Выкуп, шт.</th><th>Реклама, ₽</th><th>ДРР</th><th>CPO, ₽</th><th>Статус рекламы</th>');
+ once("const rows=DATA.daily.filter(r=>rowKey(r)===g.key&&r.iso>=state.from&&r.iso<=state.to).sort((a,b)=>b.iso.localeCompare(a.iso));let d=",`const byDay=new Map();for(const r of DATA.daily.filter(r=>rowKey(r)===g.key&&r.iso>=state.from&&r.iso<=state.to)){if(!byDay.has(r.iso))byDay.set(r.iso,[]);byDay.get(r.iso).push(r)}const rows=[...byDay].sort((a,b)=>a[0].localeCompare(b[0])).map(([iso,rs])=>({...agg(rs),iso,date:rs[0].date}));let d=`);
+ once('<th>Дата</th><th>Заказы с комиссией WB, ₽</th><th>Заказы</th><th>Выкуп</th><th>Реклама</th><th>CPO</th><th>Статус рекламы</th><th>ROI</th><th>ЧП / 1 выкуп</th>','<th>Дата</th><th>Заказы, шт.</th><th>Заказы, ₽</th><th>Выкуп, шт.</th><th>ДРР</th><th>CPO, ₽</th><th>Статус рекламы</th>');
  once('<td class="num">${money(r.ordersRub)}</td><td class="num">${num(r.ordersQty)}</td>','<td class="num">${num(r.ordersQty)}</td><td class="num">${money(r.ordersRub)}</td>');
- once('<td class="num">${money(r.ads)}</td><td class="num">${money(r.cpo)}</td>','<td class="num">${money(r.ads)}</td><td class="num">${pct(r.drr)}</td><td class="num">${money(r.cpo)}</td>');
+ once('<td class="num">${money(r.ads)}</td><td class="num">${money(r.cpo)}</td>','<td class="num">${pct(r.drr)}</td><td class="num">${money(r.cpo)}</td>');
  once('<td class="num">${pct(r.roi)}</td><td class="num">${money(r.profitPerBuyout)}</td>','');
  once("<div class=\"summary\"><div class=\"sum\"><div class=\"sl\">Δ последние 2 дня</div><div class=\"sv\">${pct(sig.c2.dO)}</div></div><div class=\"sum\"><div class=\"sl\">Предыдущие 2 дня</div><div class=\"sv\">${num(sig.c2.prev.ordersQty)} заказов</div></div><div class=\"sum\"><div class=\"sl\">Δ последние 7 дней</div><div class=\"sv\">${pct(sig.c7.dO)}</div></div><div class=\"sum\"><div class=\"sl\">Предыдущие 7 дней</div><div class=\"sv\">${num(sig.c7.prev.ordersQty)} заказов</div></div><div class=\"sum\"><div class=\"sl\">Δ CPO 2 дня</div><div class=\"sv\">${pct(sig.c2.dCpo)}</div></div><div class=\"sum\"><div class=\"sl\">Рекомендация","<div class=\"summary radar-signal-summary-v5\">${radarOrderMovesV5(sig)}<div class=\"sum\"><div class=\"sl\">Рекомендация");
  once("$('through').textContent=DATA.through;initRangeV17('all');","$('through').textContent=DATA.through;initRangeV17('last7');");
@@ -169,7 +189,22 @@ function applyPakkomRadarViewV2(source,feed){
  .date-range-controls-v17 select{width:172px}
  .date-range-controls-v17 button,.date-range-controls-v17 input,.date-range-controls-v17 select,.filters button,.filters input,.filters select{padding:4px 6px;min-height:24px;white-space:nowrap}
  .filters select{width:clamp(99px,11vw,155px)}#fSearch{min-width:0;width:clamp(148px,16vw,220px)}
- #rangeSummaryV17{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ #rangeSummaryV17{position:static;font-size:13px;font-weight:650;line-height:1.5;color:inherit}
+ #kpis{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+ #kpis button{display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;min-height:44px;font-size:13px;white-space:normal}
+ #kpis b{font-size:16px;white-space:nowrap}#kpis [aria-pressed=true]{border-color:#65a6ff}
+ @media(max-width:980px){#kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ @media(max-width:600px){#kpis button{align-items:flex-start;flex-direction:column}}
+ #skuTable .radar-basis{font-size:13px;margin:6px 0;white-space:normal} #skuTable .radar-basis summary{cursor:pointer}
+ #skuTable .radar-period{font-size:14px;font-weight:650;margin-bottom:6px}
+ #skuTable .radar-scenario-v4{background:#10283a;border-color:#376584;white-space:normal}
+ #skuTable .radar-scenario-v4 p b{font-size:20px;color:#99ddff}
+ #skuTable .radar-scenario-v4 summary{font-size:13px}
+ #skuTable .radar-dynamics-v4 .scroll{overflow:auto;scrollbar-width:auto}
+ #skuTable .radar-dynamics-v4 tr:first-child th{position:sticky;top:0;z-index:1}
+ #skuTable .radar-dynamics-v4 th:nth-child(7){width:23%}
+ @media(max-width:800px){#skuTable .radar-signals-v4{grid-row:1}}
+
  .quickbar,#queues{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;overflow-x:auto;padding:5px 6px;scrollbar-width:thin}
  .quickbar{margin-bottom:5px}
  .quickbar>.quick,#queues>.q{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;line-height:1.2;font-size:10px;padding:3px 5px;min-height:23px}
@@ -177,8 +212,8 @@ function applyPakkomRadarViewV2(source,feed){
  #skuTable{table-layout:fixed;width:100%;min-width:1120px}
  #skuTable th[data-k="status"]{width:5%}#skuTable th[data-k="signal"]{width:7%}#skuTable th[data-k="subcategory"]{width:7%}#skuTable th[data-k="sku"]{width:14%}
  #skuTable th[data-k="ordersQty"],#skuTable th[data-k="avgOrdersDay"],#skuTable th[data-k="buyoutsQty"],#skuTable th[data-k="buyout"],#skuTable th[data-k="drr"]{width:5%}
- #skuTable th[data-k="ordersRub"],#skuTable th[data-k="ads"]{width:6%}#skuTable th[data-k="cpo"],#skuTable th[data-k="profitPerBuyout"]{width:8%}
- #skuTable th[data-k="margin"]{width:4%}#skuTable th[data-k="urgentDelta"],#skuTable th[data-k="systemDelta"]{width:5%}
+ #skuTable th[data-k="ordersRub"]{width:7%}#skuTable th[data-k="cpo"],#skuTable th[data-k="profitPerBuyout"]{width:9%}
+ #skuTable th[data-k="margin"]{width:6%}#skuTable th[data-k="urgentDelta"],#skuTable th[data-k="systemDelta"]{width:5%}
  #skuTable>tbody>tr.skurow>td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
  #skuTable .detailrow>td>.detail{box-sizing:border-box;width:min(100%,calc(100vw - 32px))}
  #skuTable .detailtop{grid-template-columns:minmax(0,1.9fr) minmax(290px,1fr);gap:8px}
@@ -209,20 +244,22 @@ function applyPakkomRadarViewV2(source,feed){
  const code=[pakkomRadarScenarioDates,pakkomRadarScenario80].map(fn=>fn.toString()).join('\n')+String.raw`
  // Aggregate signed daily percentages with their own weights. Null means zero base in this feed.
  const radarFinanceRowsV2=new Map(DATA.daily.filter(r=>r.radarRowId).map((r,i)=>[r.radarRowId,DATA.radarMetrics[i]]));
- let radarScenarioIndexV3=null;
+ const radarHistory=new Map(DATA.daily.filter(r=>!r.radarRowId).map((r,i)=>[r,DATA.radarHistory[i]]));
+ let radarScenarioIndexV3=null,lastRadarSearch='';
  function radarShortSignalV4(q,label){
   return ({criticalfall:'Крит. падение',sustainedfall:'Падение 5д',longfall:'Долгое снижение',cporisk:'CPO выше нормы 7д'})[q]||label;
  }
  function radarFinanceMetricHintV5(){
-  if(state.from<DATA.radarFinanceFrom)return 'Полные финансовые данные с '+rangeDateLabelV17(DATA.radarFinanceFrom)+'. Выбери диапазон внутри этих дат.';
   return 'За выбранный период. Если нет базы для расчёта, показатель не определён.';
  }
+ const unitFormat=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+ function radarUnitMoney(value){return unitFormat.format(value)+' ₽'}
  function radarFinanceCellsV6(m){
   const cell='<td class="num" title="'+esc(radarFinanceMetricHintV5())+'">';
-  return cell+radarFinanceMetricV5(m.profitPerBuyout,money)+'</td>'+cell+radarFinanceMetricV5(m.margin,pct)+'</td>';
+  return cell+radarFinanceMetricV5(m.profitPerBuyout,radarUnitMoney)+'</td>'+cell+radarFinanceMetricV5(m.margin,pct)+'</td>';
  }
  function radarFinanceMetricV5(value,format){
-  return Number.isFinite(value)?format(value):'н/д';
+  return Number.isFinite(value)?format(value):'—';
  }
  function radarOrderMovesV5(sig){
   const confirmedDates=new Set(DATA.radarProvisionalDays||[]);
@@ -240,10 +277,11 @@ function applyPakkomRadarViewV2(source,feed){
  }
  function radarFinanceCardV3(g){
   const m=g.m;
-  const fact='<dl class="radar-actual-v4"><div><dt>ЧП на 1 выкуп</dt><dd>'+radarFinanceMetricV5(m.profitPerBuyout,money)+
+  const fact='<dl class="radar-actual-v4"><div><dt>ЧП на 1 выкуп</dt><dd>'+radarFinanceMetricV5(m.profitPerBuyout,radarUnitMoney)+
     '</dd></div><div><dt>ЧП, %</dt><dd>'+radarFinanceMetricV5(m.margin,pct)+'</dd></div><div><dt>ROI</dt><dd>'+radarFinanceMetricV5(m.roi,pct)+'</dd></div></dl>';
-  const open='<section class="radar-economics-v3" aria-label="Экономика товара за выбранный период">'+fact;
-  const rangeHint=state.from<DATA.radarFinanceFrom?'<p class="hint">'+esc(radarFinanceMetricHintV5())+'</p>':'';
+  const open='<section class="radar-economics-v3" aria-label="Экономика товара за выбранный период"><div class="radar-period">Факт · '+rangeDateLabelV17(state.from)+' – '+rangeDateLabelV17(state.to)+'</div>'+fact;
+  const lack=[m.buyoutsQty<=0?'нет чистых выкупов':'',m.margin===null?'нет положительной выручки':'',m.roi===null?'нет положительной себестоимости':''].filter(Boolean);
+  const rangeHint=(lack.length?'<p class="hint">Прочерк за выбранный период — '+lack.join(', ')+'.</p>':'')+'<details class="radar-basis"><summary>Как получены показатели</summary><p>ЧП товара после рекламы и НДС, до штрафов и отдельной логистики. ЧП на выкуп = ЧП / выкупы за вычетом возвратов. ЧП, % = ЧП / выручка. ROI = ЧП / закупочная себестоимость.</p></details>';
   if(!radarScenarioIndexV3){
    const dates=pakkomRadarScenarioDates(DATA), chosen=new Set(dates), bySku=new Map();
    for(const r of DATA.daily){
@@ -261,15 +299,17 @@ function applyPakkomRadarViewV2(source,feed){
    : 'Пока нет 14 дней с полной отчётностью. ';
   const detail=basis+(result===null&&dates.length===14?'Для этого SKU нет достаточной базы заказов или выкупов. ':'')+
    'При выкупе 80% сохраняются фактический рекламный бюджет и экономика выкупленной единицы до рекламы. Это сценарий, не фактическая прибыль.';
-  return open+rangeHint+'<div class="radar-scenario-v4"><b>Чистая прибыль при 80% выкупа</b><p><b>'+money(result)+'</b></p>'+
-   '<details><summary>Как рассчитано</summary><p>'+esc(detail)+'</p></details></div></section>';
+  return open+'<div class="radar-scenario-v4"><b>Прогноз · Чистая прибыль при 80% выкупа</b><p><b>'+(result===null?'Недостаточно данных':money(result))+'</b></p>'+
+   '<details><summary>Как рассчитан прогноз</summary><p>'+esc(detail)+'</p></details></div>'+rangeHint+'</section>';
  }
  function renderRadarFinanceNoticeV2(){
   const note=document.getElementById('radarFinanceNoticeV2');if(!note)return;
   const days=(DATA.radarProvisionalDays||[]).filter(d=>d>=state.from&&d<=state.to);
   const pending=days.length?' '+days.map(d=>(DATA.radarPublicationNotes||{})[d]||('Реклама и ЧП за '+d.split('-').reverse().join('.')+' предварительные: включены только сопоставленные кампании.')).join(' '):'';
-  const start=DATA.radarFinanceFrom,short=start.split('-').reverse().join('.');
-  note.textContent=(state.from<start?'Полные фактические показатели доступны с '+short+'. Для точного сравнения выбери даты начиная с '+short+'.':'ЧП товаров — после рекламы и НДС, без штрафов и до отдельной логистики. ЧП % = ЧП / выручка; ROI = ЧП / себестоимость. Суммы заказов — оценка.')+pending;
+
+  note.textContent='Сигналы на '+DATA.through+'. ЧП и ROI — за выбранные даты. Прогноз при выкупе 80% — по 14 последним полным дням.'+pending;
+  const from=document.getElementById('baseFrom'),to=document.getElementById('baseTo');
+  if(from&&to)from.onchange=to.onchange=()=>{if(from.value&&to.value)applyRangeInputsV17()};
  }
  `;
  once('\ninit();\n</script>',code+'\ninit();\n</script>');
