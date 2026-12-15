@@ -21,7 +21,7 @@ function check(){
  assert.match(html,/<div class="box radar-signals-v4"><h3>Сигналы<\/h3>\$\{radarFinanceCardV3\(g\)\}/);
  assert.match(html,/\.quickbar,#queues\{[^}]*flex-wrap:nowrap/);
  const dynamics=html.match(/function detail\(g,sig\)\{[^\n]*?let d='(<table>.*?)';/)[1];
- assert.equal((dynamics.match(/<th>/g)||[]).length,7);
+ assert.equal((dynamics.match(/<th>/g)||[]).length,8);
  assert.doesNotMatch(dynamics,/ЧП|ROI/);
  assert.match(html,/initRangeV17\('last7'\)/);
  assert.match(html,/\$\{radarOrderMovesV5\(sig\)\}/);
@@ -31,7 +31,8 @@ function check(){
 
 
  assert.equal((mainRow.match(/<td[ >]/g)||[]).length+2,(cols.match(/\['/g)||[]).length,'Each header has a matching value, with two financial cells');
- assert.match(mainRow,/pct\(m.drr\).*money\(m.cpo\).*radarFinanceCellsV6/);
+ assert.match(cols,/Реклама, ₽/);assert.match(dynamics,/Реклама, ₽/);
+ assert.match(mainRow,/money\(m.ads\).*pct\(m.drr\).*money\(m.cpo\).*radarFinanceCellsV6/);
  assert.doesNotMatch(html.match(/function renderKpis[\s\S]*?function setQuick/)[0],/money\(|m.drr|m.ads/);
  data.daily.unshift({iso:'2026-11-30',buyoutsQty:5,ordersQty:6,nmId:'1'});
  data.radarHistory=[[50,.05,.2]];
