@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — SKU Radar</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю актуальный Radar…</div><script>
 (async()=>{
- const [baseResp,up08Resp,up09Resp,up10Resp,up11Resp,guardResp,opsResp,opsModuleResp,periodResp,period18Resp,period22Resp,period25Resp,period28Resp,periodModuleResp,excelResp,radarViewResp,nextDayResp,appendDayResp,rangeAppendResp,december08Resp,december12Resp,metricsResp,dayChoiceResp]=await Promise.all([
+ const [baseResp,up08Resp,up09Resp,up10Resp,up11Resp,guardResp,opsResp,opsModuleResp,periodResp,period18Resp,period22Resp,period25Resp,period28Resp,periodModuleResp,excelResp,radarViewResp,nextDayResp,appendDayResp,rangeAppendResp,december08Resp,december12Resp,metricsResp,ops14,kpi14,dayChoiceResp]=await Promise.all([
   fetch('index-base-20261105.html',{cache:'no-store'}),
   fetch('data/radar-update-20261108.json',{cache:'no-store'}),
   fetch('data/radar-update-20261109.json',{cache:'no-store'}),
@@ -23,6 +23,8 @@
   fetch('data/radar-excel-20261208.json',{cache:'no-store'}),
   fetch('data/radar-excel-20261212.json',{cache:'no-store'}),
   fetch('data/radar-kpis-20261212.json',{cache:'no-store'}),
+  fetch('data/radar-excel-20261214.json',{cache:'no-store'}),
+  fetch('data/radar-kpis-20261214.json',{cache:'no-store'}),
   fetch('date-choice-v1.js',{cache:'no-store'})
  ]);
  if(!baseResp.ok||!up08Resp.ok||!up09Resp.ok||!up10Resp.ok||!up11Resp.ok||!guardResp.ok||!opsResp.ok||!opsModuleResp.ok||!periodResp.ok||!period18Resp.ok||!period22Resp.ok||!period25Resp.ok||!period28Resp.ok||!periodModuleResp.ok||!excelResp.ok||!radarViewResp.ok||!nextDayResp.ok||!appendDayResp.ok||!rangeAppendResp.ok||!december08Resp.ok||!december12Resp.ok||!metricsResp.ok||!dayChoiceResp.ok)throw Error('load');
@@ -65,7 +67,11 @@
  const december08=await operations.decode(await december08Resp.json());
  html=release.appendVerified(html,december08,'data/radar-profit-20261208.json');
  const december12=await operations.decode(await december12Resp.json());
- html=release.view(release.appendVerified(html,december12,'data/radar-profit-20261212.json'),await operations.decode(await metricsResp.json()));
+ html=release.appendVerified(html,december12,'data/radar-profit-20261212.json');
+ const previousMetrics=await operations.decode(await metricsResp.json());
+ const december14=await operations.decode(await ops14.json()),added=await operations.decode(await kpi14.json());
+ if(previousMetrics.through!==december14.expectedThrough||added.sourceSha256!==december14.sourceSha256)throw Error('Radar KPI source mismatch');
+ html=release.view(release.appendVerified(html,december14,'data/radar-profit-20261214.json'),{through:added.through,metrics:previousMetrics.metrics.concat(added.metrics)});
  const addDayChoice=new Function((await dayChoiceResp.text())+";return applyPakkomDateChoiceV1;")();
  html=addDayChoice(html);
  document.open();document.write(html);document.close();
