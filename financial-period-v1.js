@@ -151,28 +151,11 @@ function applyPakkomOwnerActualExpensesV1(source) {
   const visible=selection.flatMap(g=>Array.isArray(g.rows)?g.rows:[]);
   const notes=[];
   const pending=visible.filter(r=>r.costPending);
-  if(pending.length) {
-   const products=new Map();
-   for(const row of pending){if(!products.has(row.sku))products.set(row.sku,new Set());products.get(row.sku).add(row.date);}
-   const detail=Array.from(products,([name,dates])=>name+' ('+[...dates].sort().join(', ')+')').join('; ');
-   notes.push('ЧП за выбранный период ожидает себестоимости. Не хватает ставок: '+detail+'.');
-  }
+  if(pending.length)notes.push('ЧП предварительная · нет себестоимости');
   const fmt=n=>n.toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
   const total=key=>fmt(visible.reduce((s,r)=>s+r[key],0));
   if(!DATA.projectExpenses&&visible.length&&state.from>=DATA.expensesFrom&&state.to<=DATA.financialThrough.split('.').reverse().join('-')&&visible.every(r=>Number.isFinite(r.logistics)&&Number.isFinite(r.penalties))){
    notes.push('Расходы отдельно от ЧП за выбранный период и товары: логистика '+total('logistics')+', штрафы '+total('penalties')+'.');
-  }
-  const missing=visible.filter(r=>r.prelimIncomplete&&r.ordersQty>0);
-  if(missing.length){
-   const pieces=[];
-   if(visible.every(r=>Number.isFinite(r.prelimCost)||r.prelimIncomplete)&&visible.some(r=>Number.isFinite(r.prelimCost)&&r.ordersQty>0)){
-    pieces.push('закупка '+total('prelimCost'));
-   }
-   if(visible.every(r=>Number.isFinite(r.prelimPacking)||r.prelimIncomplete)&&visible.some(r=>Number.isFinite(r.prelimPacking)&&r.ordersQty>0)){
-    pieces.push('комплектация '+total('prelimPacking'));
-   }
-   if(pieces.length)notes.push('Заказанное по известным ставкам: '+pieces.join(', ')+'.');
-   notes.push('Товары без полной ставки закупки и комплектации: '+missing.map(r=>r.sku+' ('+r.ordersQty+' шт.)').join(', ')+'.');
   }
   if(!notes.length)return;
   line=document.createElement('p');line.className='hint';line.setAttribute('data-pakkom-actual-expenses',lineKey);
