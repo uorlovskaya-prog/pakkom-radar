@@ -149,6 +149,11 @@ function applyPakkomConfirmedSkuMergeV1(source){
   if(html.split(before).length!==2)throw Error('Unknown access diagnostic anchor');
   html=html.replace(before,()=>after);
  }
+ const statusResp=await fetch('sku-status-v1.js',{cache:'no-store'});
+ if(!statusResp.ok)throw Error('Missing SKU status module');
+ const statusCode='<script>'+await statusResp.text()+'<\/script>';
+ const displayAnchor=' function display(html,r){';
+ html=html.replace(displayAnchor,()=>displayAnchor+'\n html=html.replace("</body>",()=>'+JSON.stringify(statusCode).replaceAll('<','\\u003c')+'+"</body>");');
  document.open();document.write(html);document.close();
 })().catch(error=>{
  console.error('Pakkom management loader:',error.message);

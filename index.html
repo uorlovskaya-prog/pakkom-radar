@@ -82,6 +82,10 @@
  html=release.view(release.appendVerified(html,day15,'data/radar-profit-20261215.json'),{history:history.flatMap(part=>part.metrics),through:stats15.through,metrics:previousMetrics.metrics.concat(added.metrics,stats15.metrics)});
  const addDayChoice=new Function((await dayChoiceResp.text())+";return applyPakkomDateChoiceV1;")();
  html=addDayChoice(html);
+ const statusResp=await fetch('sku-status-v1.js',{cache:'no-store'});
+ if(!statusResp.ok)throw Error('Missing SKU status module');
+ const statusCode='<script>'+await statusResp.text()+'<\/script>';
+ html=html.replace('</body>',()=>statusCode+'</body>');
  document.open();document.write(html);document.close();
 })().catch(error=>{console.error('Pakkom Radar loader:',error.message);document.body.innerHTML='<div class="s">Не удалось загрузить Radar. Обнови страницу.</div>';});
 </script></body></html>
