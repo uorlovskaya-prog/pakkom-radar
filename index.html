@@ -124,7 +124,7 @@ function correctOrdersDec17(source,patch,metrics){
 }
 
  html=release.appendVerified(html,day16,'data/radar-profit-20261216.json');
- const [day17,stats17]=await Promise.all(['excel','kpis'].map(async name=>operations.decode(await (await fetch('data/radar-'+name+'-20261217.json',{cache:'no-store'})).json())));
+ const [day17,stats17]=await Promise.all([fetch('data/radar-excel-20261217.json',{cache:'no-store'}),fetch('data/radar-kpis-20261217.json',{cache:'no-store'})].map(async response=>operations.decode(await (await response).json())));
  if(day17.sourceSha256!==stats17.sourceSha256||day17.provisional||day17.expectedThrough!==stats16.through)throw Error('Missing complete daily release');
  html=release.appendVerified(html,day17,'data/radar-profit-20261217.json');
  const allMetrics=previousMetrics.metrics.concat(added.metrics,stats16.metrics,stats17.metrics);
