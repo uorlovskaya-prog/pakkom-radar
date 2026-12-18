@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — Управленческий дашборд</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю управленческий дашборд…</div><script id="pakkom-management-loader" type="application/json">{"base":"management-base-20261105.html","updates":["data/management-update-20261110-chain.json","data/management-update-20261111.json","data/management-operations-20261115.json","data/management-financial-20261117.json","data/management-financial-20261118.json","data/management-financial-20261122-complete.json","data/management-financial-20261125.json","data/management-november-weeks-20261125.json","data/management-financial-20261128.json","data/management-financial-20261201.json","data/management-financial-20261202.json","data/management-financial-20261203.json","data/management-financial-20261207.json","data/management-financial-20261208.json","data/management-financial-20261212.json","data/management-expense-breakdown-20261212.json","data/management-financial-20261214.json","data/management-expense-breakdown-20261214.json","data/management-financial-20261216.json","data/management-expense-breakdown-20261216.json"]}</script>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — Управленческий дашборд</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю управленческий дашборд…</div><script id="pakkom-management-loader" type="application/json">{"base":"management-base-20261105.html","updates":["data/management-update-20261110-chain.json","data/management-update-20261111.json","data/management-operations-20261115.json","data/management-financial-20261117.json","data/management-financial-20261118.json","data/management-financial-20261122-complete.json","data/management-financial-20261125.json","data/management-november-weeks-20261125.json","data/management-financial-20261128.json","data/management-financial-20261201.json","data/management-financial-20261202.json","data/management-financial-20261203.json","data/management-financial-20261207.json","data/management-financial-20261208.json","data/management-financial-20261212.json","data/management-expense-breakdown-20261212.json","data/management-financial-20261214.json","data/management-expense-breakdown-20261214.json","data/management-financial-20261216.json","data/management-expense-breakdown-20261216.json","data/management-financial-20261217.json"]}</script>
 <script>
 // PAKKOM_MANAGEMENT_LIGHTWEIGHT_V3: preserve sealed base and ordered update chain.
 function pakkomReleaseBlockV2(html){
@@ -7,6 +7,50 @@ function pakkomReleaseBlockV2(html){
  if(a<0||b<0)throw Error('Missing sealed release');
  return {start:a+open.length,end:b,release:JSON.parse(html.slice(a+open.length,b))};
 }
+function correctOrdersDec17(source,patch,metrics){
+ if(!patch)return source;
+ const open='<script id="data" type="application/json">',a=source.indexOf(open)+open.length,b=source.indexOf('</scr'+'ipt>',a);
+ const d=JSON.parse(source.slice(a,b)),byKey=new Map(),byName=new Map(),byId=new Map(),totals={};
+ const stats=metrics&&new Map(metrics.map(x=>[x[0],x]));
+ for(const r of d.daily){
+  if(r.nmId){byKey.set(r.iso+'|'+r.nmId,r);byId.set(String(r.nmId),r)}
+  else byName.set(r.iso+'|'+r.sku,r);
+ }
+ for(const [iso,values] of Object.entries(patch)){
+  const date=iso.split('-').reverse().join('.'),week=d.daily.find(x=>x.iso===iso).week;
+  for(const [id,sku,qty,net,ad,buy,prelimCost,prelimPacking] of values){
+   const key=iso+'|'+id;
+   let r=byKey.get(key)||byName.get(iso+'|'+sku);
+   if(!r){
+    if(ad||buy)continue;
+    const prev=byId.get(id)||{};
+    r={iso,date,week,sku,category:prev.category||'Не определено',subcategory:prev.subcategory||'Не определено',cpoStd:prev.cpoStd??null,cpoMax:prev.cpoMax??null,ads:0,salesQty:0,returnsQty:0,buyoutsQty:0,reportBuyoutsQty:0,financialComplete:true};
+    if(stats){
+     r.radarRowId=iso+'|orders-'+id;
+     const m=[r.radarRowId,id,0,null,null];stats.set(m[0],m);metrics.push(m);
+    }else Object.assign(r,{revenue:0,wbRealized:0,payout:0,cost:0,packing:0,profit:0,vat:0,penalties:0,logistics:0,costPending:false,profitBeforeAdsVat:0,margin:null,roi:null,profitPerBuyout:null});
+    d.daily.push(r);
+   }
+   r.nmId=id;r.skuKey='NMID:'+id;
+   if(stats)stats.get(r.radarRowId)[1]=id;
+   const update={ordersQty:qty,ordersNetRub:net,ordersRub:net/.70};
+   if(!stats)Object.assign(update,{prelimCost,prelimPacking,prelimTotal:prelimCost+prelimPacking});
+   for(const [k,v] of Object.entries(update)){totals[k]=(totals[k]||0)+v-(r[k]||0);r[k]=v}
+   r.cpo=qty?r.ads/qty:null;r.drr=net?r.ads/r.ordersRub:null;
+  }
+ }
+ for(const t of [d.skuTotals,d.business])if(t){
+  for(const [k,v] of Object.entries(totals))if(typeof t[k]==='number')t[k]+=v;
+  if('drr' in t)t.drr=t.ordersRub?t.ads/t.ordersRub:null;
+ }
+ if(stats){
+  d.daily.sort((x,y)=>x.iso<"2026-12-01"&&y.iso<"2026-12-01"?0:x.iso.localeCompare(y.iso));
+  const ordered=d.daily.filter(r=>r.radarRowId).map(r=>stats.get(r.radarRowId));
+  metrics.splice(0,metrics.length,...ordered);
+ }
+ return source.slice(0,a)+JSON.stringify(d).replace(/</g,'\\u003c')+source.slice(b);
+}
+
 function pakkomMergeReleaseV2(base,sealeds){
  const r=pakkomReleaseBlockV2(base).release;
  if(!r.account||!r.payload)throw Error('Invalid sealed base');
@@ -130,11 +174,11 @@ function applyPakkomConfirmedSkuMergeV1(source){
  html=html.slice(0,block.start)+JSON.stringify(release).replace(/</g,'\\u003c')+html.slice(block.end);
  const marker='/* PAKKOM_MANAGEMENT_ACCESS_V10:';
  if(html.split(marker).length!==2)throw Error('Unknown access loader');
- const patch=[pakkomReleaseBlockV2,pakkomMergeReleaseV2,pakkomReadSourcesV2,pakkomLatestReleaseV2,applyPakkomOrdersWithCommissionV2,applyPakkomConfirmedSkuMergeV1].map(fn=>fn.toString()).join('\n');
+ const patch=[correctOrdersDec17,pakkomReleaseBlockV2,pakkomMergeReleaseV2,pakkomReadSourcesV2,pakkomLatestReleaseV2,applyPakkomOrdersWithCommissionV2,applyPakkomConfirmedSkuMergeV1].map(fn=>fn.toString()).join('\n');
  html=html.replace(marker,()=>patch+'\n'+opsModule+'\n'+periodModule+'\n'+weeks+'\n'+dayChoice+'\n'+marker);
  const updateEntry='function applyPakkomReportDataUpdateV1(source,update){';
  if(html.split(updateEntry).length!==2)throw Error('Unknown report-update entry');
- html=html.replace(updateEntry,updateEntry+"\n if(update.schema==='pakkom-november-week-expenses-v1')return applyPakkomNovemberWeeksV1(source,update);\n if(update.schema==='pakkom-financial-period-v1')return applyPakkomCostedOwnerPeriodV1(source,update);\n if(update.schema==='pakkom-expense-breakdown-v1')return applyPakkomExpenseBreakdownV1(source,update);\n if(update.schema==='pakkom-operations-update-v1')return applyPakkomOperationsDataV1(source,update);");
+ html=html.replace(updateEntry,updateEntry+"\n if(update.schema==='pakkom-november-week-expenses-v1')return applyPakkomNovemberWeeksV1(source,update);\n if(update.schema==='pakkom-financial-period-v1')return correctOrdersDec17(applyPakkomCostedOwnerPeriodV1(source,update),update.orderPatch);\n if(update.schema==='pakkom-expense-breakdown-v1')return applyPakkomExpenseBreakdownV1(source,update);\n if(update.schema==='pakkom-operations-update-v1')return applyPakkomOperationsDataV1(source,update);");
  const early='if(!r.basePayload)return html;';
  if(html.split(early).length!==2)throw Error('Unknown report content entry');
  html=html.replace(early,'if(!r.basePayload)return applyPakkomDateChoiceV1(applyPakkomOwnerWeeksV1(applyPakkomOwnerActualExpensesV1(applyPakkomOrdersWithCommissionV2(applyPakkomConfirmedSkuMergeV1(html)))));');
