@@ -173,6 +173,7 @@ async function main(){
  assert.deepEqual(JSON.parse(JSON.stringify(latest)),r);
  console.log('PASS: both lightweight loaders execute; reporting date '+r.through+'; sealed account/base/history unchanged; historic controls and appended day match');
  await cryptoRegression(owner);
+ require('./compact-owner.cjs')(read);
  require('./owner-storno-v2.cjs');
  require('./radar-kpis-v3.cjs')();
  const ownerWeeks=require('./owner-weeks-v1.cjs');ownerWeeks();ownerWeeks.november();ownerWeeks.profitStrip();ownerWeeks.monthOverview();
