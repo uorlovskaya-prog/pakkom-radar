@@ -93,8 +93,9 @@ async function main(){
  dailyControl['2026-12-17']=[5422,133103711];
  dailyControl['2026-12-18']=[5219,130802203];
  dailyControl['2026-12-19']=[4964,125185109];
- dailyControl['2026-12-20']=[4450,110321470];
- for(const [date,n,ads,salesQty,returnsQty] of [['2026-12-18',278,77532,4087,3],['2026-12-19',274,70347,3623,3],['2026-12-20',275,83638,4356,2]]){
+ dailyControl['2026-12-20']=[5504,136054035];
+ dailyControl['2026-12-21']=[4221,106361651];
+ for(const [date,n,ads,salesQty,returnsQty] of [['2026-12-18',278,77532,4087,3],['2026-12-19',274,70347,3623,3],['2026-12-20',275,83638,4356,2],['2026-12-21',271,83713,4875,4]]){
   const rs=d.daily.filter(x=>x.iso===date);
   assert.equal(rs.length,n);assert.equal(new Set(rs.map(x=>x.nmId)).size,n);
   for(const [key,val] of Object.entries({ads,salesQty,returnsQty,buyoutsQty:salesQty-returnsQty}))assert.equal(rs.reduce((t,x)=>t+x[key],0),val);

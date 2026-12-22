@@ -134,7 +134,12 @@ function correctOrdersDec17(source,patch,metrics){
  html=release.appendVerified(html,day20,'data/radar-profit-20261220.json');
  allMetrics.push(...stats20.metrics);
  html=correctOrdersDec17(html,day20.orderPatch,allMetrics);
- html=release.view(html,{history:history.flatMap(part=>part.metrics),through:stats20.through,metrics:allMetrics});
+ const [day21,stats21]=await Promise.all([fetch('data/radar-excel-20261221.json',{cache:'no-store'}),fetch('data/radar-kpis-20261221.json',{cache:'no-store'})].map(async response=>operations.decode(await (await response).json())));
+ if(day21.sourceSha256!==stats21.sourceSha256||day21.provisional||day21.expectedThrough!==stats20.through)throw Error('Missing complete daily release');
+ html=release.appendVerified(html,day21,'data/radar-profit-20261221.json');
+ allMetrics.push(...stats21.metrics);
+ html=correctOrdersDec17(html,day21.orderPatch,allMetrics);
+ html=release.view(html,{history:history.flatMap(part=>part.metrics),through:stats21.through,metrics:allMetrics});
  const addDayChoice=new Function((await dayChoiceResp.text())+";return applyPakkomDateChoiceV1;")();
  html=addDayChoice(html);
  const statusResp=await fetch('sku-status-v1.js',{cache:'no-store'});
