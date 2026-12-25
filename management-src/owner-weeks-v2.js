@@ -388,6 +388,8 @@ function applyPakkomOwnerWeeksV1(source) {
   }
   const note=el.querySelector('[data-profit-note]');
   note.textContent=m.error||(split?.scope?'Штрафы и логистика '+split.scope:m.note);
+  const notice=DATA.dailyPublicationNotes?.['2026-12-24'];
+  if(notice&&m.from<='2026-12-24'&&m.to>='2026-12-24'&&!note.textContent.includes(notice))note.textContent=[note.textContent,notice].filter(Boolean).join(' · ');
   note.hidden=!note.textContent;note.classList.toggle('error',!!m.error);
  }
  function pakkomKpiProfitKind(title){

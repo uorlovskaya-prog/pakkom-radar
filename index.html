@@ -148,7 +148,11 @@ function correctOrdersDec17(source,patch,metrics){
  if(day23.sourceSha256!==stats23.sourceSha256||day23.provisional||day23.expectedThrough!==stats22.through)throw Error('Missing complete daily release');
  html=release.appendVerified(html,day23,'data/radar-profit-20261223.json');
  allMetrics.push(...stats23.metrics);
- html=release.view(html,{history:history.flatMap(part=>part.metrics),through:stats23.through,metrics:allMetrics});
+ const [day24,stats24]=await Promise.all([fetch('data/radar-excel-20261224.json',{cache:'no-store'}),fetch('data/radar-kpis-20261224.json',{cache:'no-store'})].map(async response=>operations.decode(await (await response).json())));
+ if(day24.sourceSha256!==stats24.sourceSha256||!day24.provisionalDays?.includes('2026-12-24')||day24.expectedThrough!==stats23.through)throw Error('Missing complete daily release');
+ html=release.appendVerified(html,day24,'data/radar-profit-20261224.json');
+ allMetrics.push(...stats24.metrics);
+ html=release.view(html,{history:history.flatMap(part=>part.metrics),through:stats24.through,metrics:allMetrics});
  const addDayChoice=new Function((await dayChoiceResp.text())+";return applyPakkomDateChoiceV1;")();
  html=addDayChoice(html);
  const statusResp=await fetch('sku-status-v1.js',{cache:'no-store'});
