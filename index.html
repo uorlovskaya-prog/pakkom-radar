@@ -90,9 +90,10 @@ function correctOrdersDec17(source,patch,metrics){
  }
  for(const [iso,values] of Object.entries(patch)){
   const date=iso.split('-').reverse().join('.'),week=d.daily.find(x=>x.iso===iso).week;
-  for(const [id,sku,qty,net,ad,buy,prelimCost,prelimPacking] of values){
+  for(const [id,sku,qty,net,ad,buy,prelimCost,prelimPacking,reported] of values){
    const key=iso+'|'+id;
    let r=byKey.get(key)||byName.get(iso+'|'+sku);
+   if(reported!==undefined&&(!r||r.buyoutsQty!==buy||r.ads!==ad))throw Error('WB order reconciliation failed '+key);
    if(!r){
     if(ad||buy)continue;
     const prev=byId.get(id)||{};
@@ -103,13 +104,20 @@ function correctOrdersDec17(source,patch,metrics){
     }else Object.assign(r,{revenue:0,wbRealized:0,payout:0,cost:0,packing:0,profit:0,vat:0,penalties:0,logistics:0,costPending:false,profitBeforeAdsVat:0,margin:null,roi:null,profitPerBuyout:null});
     d.daily.push(r);
    }
-   r.nmId=id;r.skuKey='NMID:'+id;
-   if(stats)stats.get(r.radarRowId)[1]=id;
+   if(id){r.nmId=id;r.skuKey='NMID:'+id;}
+   if(stats)stats.get(r.radarRowId)[1]=id||sku;
    const update={ordersQty:qty,ordersNetRub:net,ordersRub:net/.70};
+   if(reported!==undefined)update.reportBuyoutsQty=reported;
    if(!stats)Object.assign(update,{prelimCost,prelimPacking,prelimTotal:prelimCost+prelimPacking});
    for(const [k,v] of Object.entries(update)){totals[k]=(totals[k]||0)+v-(r[k]||0);r[k]=v}
    r.cpo=qty?r.ads/qty:null;r.drr=net?r.ads/r.ordersRub:null;
   }
+ }
+ if(patch['2026-12-24']?.length===275){
+  const rs=d.daily.filter(r=>r.iso==='2026-12-24');
+  if(rs.length!==275||rs.reduce((s,r)=>s+r.ordersQty,0)!==5703||rs.some(r=>r.buyoutsQty!==r.reportBuyoutsQty))throw Error('Incomplete order update');
+  if(d.radarProvisionalDays)d.radarProvisionalDays=d.radarProvisionalDays.filter(x=>x!=='2026-12-24');
+  for(const notes of [d.radarPublicationNotes,d.dailyPublicationNotes])if(notes)delete notes['2026-12-24'];
  }
  for(const t of [d.skuTotals,d.business])if(t){
   for(const [k,v] of Object.entries(totals))if(typeof t[k]==='number')t[k]+=v;
@@ -152,7 +160,12 @@ function correctOrdersDec17(source,patch,metrics){
  if(day24.sourceSha256!==stats24.sourceSha256||!day24.provisionalDays?.includes('2026-12-24')||day24.expectedThrough!==stats23.through)throw Error('Missing complete daily release');
  html=release.appendVerified(html,day24,'data/radar-profit-20261224.json');
  allMetrics.push(...stats24.metrics);
- html=release.view(html,{history:history.flatMap(part=>part.metrics),through:stats24.through,metrics:allMetrics});
+ const [day25,stats25]=await Promise.all([fetch('data/radar-excel-20261225.json',{cache:'no-store'}),fetch('data/radar-kpis-20261225.json',{cache:'no-store'})].map(async response=>operations.decode(await (await response).json())));
+ if(day25.sourceSha256!==stats25.sourceSha256||!day25.provisionalDays?.includes('2026-12-25')||day25.expectedThrough!==stats24.through)throw Error('Missing complete daily release');
+ html=release.appendVerified(html,day25,'data/radar-profit-20261225.json');
+ allMetrics.push(...stats25.metrics);
+ html=correctOrdersDec17(html,day25.orderPatch,allMetrics);
+ html=release.view(html,{history:history.flatMap(part=>part.metrics),through:stats25.through,metrics:allMetrics});
  const addDayChoice=new Function((await dayChoiceResp.text())+";return applyPakkomDateChoiceV1;")();
  html=addDayChoice(html);
  const statusResp=await fetch('sku-status-v1.js',{cache:'no-store'});

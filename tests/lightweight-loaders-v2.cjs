@@ -95,11 +95,13 @@ async function main(){
  dailyControl['2026-12-19']=[4964,125185109];
  dailyControl['2026-12-20']=[5504,136054035];
  dailyControl['2026-12-21']=[6137,154647579];
- dailyControl['2026-12-24']=[4039,99850750];
- assert(d.radarPublicationNotes['2026-12-24'].includes('заказы'));
- dailyControl['2026-12-23']=[5868,146543136];
+ dailyControl['2026-12-24']=[5703,140385387];
+ dailyControl['2026-12-25']=[3407,86311011];
+ assert(!d.radarPublicationNotes['2026-12-24']);
+ assert(d.radarPublicationNotes['2026-12-25'].includes('заказы'));
+ dailyControl['2026-12-23']=[5867,146524731];
  dailyControl['2026-12-22']=[6186,154191450];
- for(const [date,n,ads,salesQty,returnsQty] of [['2026-12-18',278,77532,4087,3],['2026-12-19',274,70347,3623,3],['2026-12-20',275,83638,4356,2],['2026-12-21',274,83713,4875,4],['2026-12-22',279,94343,4974,16],['2026-12-23',278,92313,5500,9],['2026-12-24',275,82650,5624,13]]){
+ for(const [date,n,ads,salesQty,returnsQty] of [['2026-12-18',278,77532,4087,3],['2026-12-19',274,70347,3623,3],['2026-12-20',275,83638,4356,2],['2026-12-21',274,83713,4875,4],['2026-12-22',279,94343,4974,16],['2026-12-23',278,92313,5500,9],['2026-12-24',275,82650,5624,13],['2026-12-25',276,74432,5339,1]]){
   const rs=d.daily.filter(x=>x.iso===date);
   assert.equal(rs.length,n);assert.equal(new Set(rs.map(x=>x.nmId||x.sku)).size,n);
   for(const [key,val] of Object.entries({ads,salesQty,returnsQty,buyoutsQty:salesQty-returnsQty}))assert.equal(rs.reduce((t,x)=>t+x[key],0),val);
@@ -127,7 +129,7 @@ async function main(){
  assert.equal(d.radarMetrics.length,d.daily.filter(x=>x.radarRowId).length);
  assert(!config.updates.some(x=>x.includes('preliminary')), 'Incomplete owner payload');
  assert(!d.daily.some(r=>r.adsPending||!Number.isFinite(r.ads)), 'Missing advertising data');
- assert.deepEqual(d.radarProvisionalDays.filter(x=>x>='2026-12-15'),['2026-12-24'],'Only orders for 24 December await reconciliation');
+ assert.deepEqual(d.radarProvisionalDays.filter(x=>x>='2026-12-15'),['2026-12-25'],'Only orders for 25 December await reconciliation');
  assert(!radar.html.includes('verifiedAggBefore15')&&!owner.html.includes('verifiedAggBefore15'));
  const confirmed=d.daily.filter(r=>r.iso>='2026-12-01'&&r.iso<='2026-12-14');
  assert.equal(confirmed.reduce((s,r)=>s+r.ordersQty,0),55907);

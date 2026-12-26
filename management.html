@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — Управленческий дашборд</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю управленческий дашборд…</div><script id="pakkom-management-loader" type="application/json">{"base":"management-base-20261105.html","updates":["data/management-update-20261110-chain.json","data/management-update-20261111.json","data/management-operations-20261115.json","data/management-financial-20261117.json","data/management-financial-20261118.json","data/management-financial-20261122-complete.json","data/management-financial-20261125.json","data/management-november-weeks-20261125.json","data/management-financial-20261128.json","data/management-financial-20261201.json","data/management-financial-20261202.json","data/management-financial-20261203.json","data/management-financial-20261207.json","data/management-financial-20261208.json","data/management-financial-20261212.json","data/management-expense-breakdown-20261212.json","data/management-financial-20261214.json","data/management-expense-breakdown-20261214.json","data/management-financial-20261216.json","data/management-expense-breakdown-20261216.json","data/management-financial-20261217.json","data/management-financial-20261220.json","data/management-financial-20261221.json","data/management-financial-20261222.json","data/management-financial-20261223.json","data/management-financial-20261224.json"]}</script>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Пакком — Управленческий дашборд</title><style>body{margin:0;background:#08101c;color:#e7eef8;font:14px Arial,sans-serif;display:grid;place-items:center;min-height:100vh}.s{opacity:.8}</style></head><body><div class="s">Загружаю управленческий дашборд…</div><script id="pakkom-management-loader" type="application/json">{"base":"management-base-20261105.html","updates":["data/management-update-20261110-chain.json","data/management-update-20261111.json","data/management-operations-20261115.json","data/management-financial-20261117.json","data/management-financial-20261118.json","data/management-financial-20261122-complete.json","data/management-financial-20261125.json","data/management-november-weeks-20261125.json","data/management-financial-20261128.json","data/management-financial-20261201.json","data/management-financial-20261202.json","data/management-financial-20261203.json","data/management-financial-20261207.json","data/management-financial-20261208.json","data/management-financial-20261212.json","data/management-expense-breakdown-20261212.json","data/management-financial-20261214.json","data/management-expense-breakdown-20261214.json","data/management-financial-20261216.json","data/management-expense-breakdown-20261216.json","data/management-financial-20261217.json","data/management-financial-20261220.json","data/management-financial-20261221.json","data/management-financial-20261222.json","data/management-financial-20261223.json","data/management-financial-20261224.json","data/management-financial-20261225.json"]}</script>
 <script>
 // PAKKOM_MANAGEMENT_LIGHTWEIGHT_V3: preserve sealed base and ordered update chain.
 function pakkomReleaseBlockV2(html){
@@ -18,9 +18,10 @@ function correctOrdersDec17(source,patch,metrics){
  }
  for(const [iso,values] of Object.entries(patch)){
   const date=iso.split('-').reverse().join('.'),week=d.daily.find(x=>x.iso===iso).week;
-  for(const [id,sku,qty,net,ad,buy,prelimCost,prelimPacking] of values){
+  for(const [id,sku,qty,net,ad,buy,prelimCost,prelimPacking,reported] of values){
    const key=iso+'|'+id;
    let r=byKey.get(key)||byName.get(iso+'|'+sku);
+   if(reported!==undefined&&(!r||r.buyoutsQty!==buy||r.ads!==ad))throw Error('WB order reconciliation failed '+key);
    if(!r){
     if(ad||buy)continue;
     const prev=byId.get(id)||{};
@@ -31,13 +32,20 @@ function correctOrdersDec17(source,patch,metrics){
     }else Object.assign(r,{revenue:0,wbRealized:0,payout:0,cost:0,packing:0,profit:0,vat:0,penalties:0,logistics:0,costPending:false,profitBeforeAdsVat:0,margin:null,roi:null,profitPerBuyout:null});
     d.daily.push(r);
    }
-   r.nmId=id;r.skuKey='NMID:'+id;
-   if(stats)stats.get(r.radarRowId)[1]=id;
+   if(id){r.nmId=id;r.skuKey='NMID:'+id;}
+   if(stats)stats.get(r.radarRowId)[1]=id||sku;
    const update={ordersQty:qty,ordersNetRub:net,ordersRub:net/.70};
+   if(reported!==undefined)update.reportBuyoutsQty=reported;
    if(!stats)Object.assign(update,{prelimCost,prelimPacking,prelimTotal:prelimCost+prelimPacking});
    for(const [k,v] of Object.entries(update)){totals[k]=(totals[k]||0)+v-(r[k]||0);r[k]=v}
    r.cpo=qty?r.ads/qty:null;r.drr=net?r.ads/r.ordersRub:null;
   }
+ }
+ if(patch['2026-12-24']?.length===275){
+  const rs=d.daily.filter(r=>r.iso==='2026-12-24');
+  if(rs.length!==275||rs.reduce((s,r)=>s+r.ordersQty,0)!==5703||rs.some(r=>r.buyoutsQty!==r.reportBuyoutsQty))throw Error('Incomplete order update');
+  if(d.radarProvisionalDays)d.radarProvisionalDays=d.radarProvisionalDays.filter(x=>x!=='2026-12-24');
+  for(const notes of [d.radarPublicationNotes,d.dailyPublicationNotes])if(notes)delete notes['2026-12-24'];
  }
  for(const t of [d.skuTotals,d.business])if(t){
   for(const [k,v] of Object.entries(totals))if(typeof t[k]==='number')t[k]+=v;
