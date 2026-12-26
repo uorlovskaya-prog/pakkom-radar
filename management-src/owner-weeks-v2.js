@@ -50,6 +50,23 @@ function applyPakkomOwnerWeeksV1(source) {
  .pakkom-month-popover .month-foot{color:var(--mut,#9cacc0);font-size:11px;margin-top:8px}
  @media(max-width:600px){.pakkom-month-popover{padding:8px}.pakkom-month-popover th,.pakkom-month-popover td{padding:6px 7px}.pakkom-month-popover table{min-width:480px}}
  #weekGrid .owner-week small{display:block;color:var(--mut,#546477);line-height:1.3;margin-top:5px}
+ #pjPrivate{margin:6px 0;padding:8px 11px;color:var(--tx,#e5edfc);border:1px solid var(--line,#304258);background:var(--p2,#101d30);border-radius:8px;font-size:13px}
+ #pjPrivate summary{cursor:pointer;font-weight:700;line-height:1.75}
+ #pjPrivate summary>*{margin-left:15px}
+ #pjPrivate span,#pjPrivate p,#pjPrivate small{color:var(--mut,#acbdd0);font-weight:400}
+ #pjPrivate .pjGain{color:#65dfb8;font-weight:700}
+ #pjPrivate .pjLoss{color:#ff9298}
+ #pjPrivate .pjModes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+ #pjPrivate button{padding:5px 9px;border-radius:6px;cursor:pointer;background:#192944;color:#eff5ff;border:1px solid #394f6d}
+ #pjPrivate button[aria-pressed=true]{background:#215bc6}
+ #pjPrivate table{width:100%;min-width:0;table-layout:auto;border-collapse:collapse;font-variant-numeric:tabular-nums}
+ #pjPrivate :is(th,td){position:static;width:auto;min-width:0;white-space:normal;text-align:right;padding:6px;border:0;border-bottom:1px solid #334357;background:transparent;font-size:12px}
+ #pjPrivate th{color:#adc3df;font-weight:600;text-transform:none}
+ #pjPrivate :is(th,td):first-child{text-align:left}
+ #pjPrivate small{font-size:11px;display:inline-block}
+ #pjPrivate tfoot{font-weight:700}
+ #pjPrivate p{font-size:12px;margin:6px 0 0}
+ @media(max-width:980px){#pjPrivate .pjReport{overflow:auto}#pjPrivate table{min-width:880px}}
  </style>`;
  const render=String.raw`/* PAKKOM_OWNER_WEEKS_V1 */
  let pakkomWeekWindowEnd='';
@@ -476,7 +493,75 @@ function applyPakkomOwnerWeeksV1(source) {
   pakkomPlaceRangeProfitKpis(grid,cards,s);
   if(!daily)pakkomHideOrderExplanationIfAvailable();
  }
+ function pjMeasure(from,to){
+  const book=DATA.privatePurchases;
+  const rows=DATA.daily.filter(r=>r.iso>=from&&r.iso<=to&&Object.hasOwn(book.colors,String(r.nmId)));
+  const sum=(rs,k)=>rs.reduce((n,r)=>n+Number(r[k]||0),0);
+  const items=Object.entries(book.colors).map(([id,name])=>{
+   const rs=rows.filter(r=>String(r.nmId)===id);
+   let singleLo=0,singleHi=0,minLoss=0,maxLoss=0,count=0,returns=0,paid=0,credit=0,lo=0,hi=0,shared=false,pending=false;
+   for(const e of book.events){
+    if(e.id!==id)continue;
+    const mask=e.dates.map(day=>day>=from&&day<=to);
+    if(!mask.some(Boolean))continue;
+    if(!mask.every(Boolean)){pending=true;continue;}
+    if(e.qty>0)count+=e.qty;else returns-=e.qty;
+    if(e.paid!==null){minLoss+=Math.min(...e.expense);maxLoss+=Math.max(...e.expense);}
+    if(e.paid===null)shared=true;else {paid+=e.paid;singleLo+=Math.min(...e.wb);singleHi+=Math.max(...e.wb);}
+    credit+=e.credit;lo+=Math.min(...e.wb);hi+=Math.max(...e.wb);
+   }
+   const wb=sum(rs,'buyoutsQty'),client=wb-count+returns;
+   return {singleLo,singleHi,minLoss,maxLoss,id,name,wb,client,count,returns,paid,credit,lo,hi,shared,pending,ads:sum(rs,'ads')};
+  });
+  const batch=book.batch.day>=from&&book.batch.day<=to?book.batch.paid:0;
+  const paid=sum(items,'paid')+batch,credit=sum(items,'credit');
+  const pending=items.some(x=>x.pending),missing=rows.some(x=>!Number.isFinite(x.profit));
+  const result=sum(rows,'profit')-paid+credit*100/122;
+  const batchItems=book.events.filter(e=>e.paid===null);
+  const batchLo=batch?batch+sum(batchItems.map(e=>({n:Math.min(...e.expense)})),'n'):0;
+  const batchHi=batch?batch+sum(batchItems.map(e=>({n:Math.max(...e.expense)})),'n'):0;
+  return {batchLo,batchHi,minLoss:sum(items,'minLoss')+batchLo,maxLoss:sum(items,'maxLoss')+batchHi,items,paid,credit,pending,missing,result,batch,wb:sum(items,'wb'),count:sum(items,'count'),returns:sum(items,'returns'),client:sum(items,'client'),ads:sum(items,'ads'),lo:sum(items,'lo'),hi:sum(items,'hi')};
+ }
+ function pjMount(){
+  const book=DATA.privatePurchases,grid=document.getElementById('kpis');
+  if(!book||!grid||!grid.parentElement)return;
+  let panel=document.getElementById('pjPrivate');
+  if(!panel){
+   panel=document.createElement('details');panel.id='pjPrivate';
+   panel.innerHTML='<summary></summary><div class="pjBody"><div class="pjModes"><button type="button">За всё время</button><button type="button">Выбранные даты</button><span></span></div><div class="pjReport"></div></div>';
+   grid.before(panel);
+   panel.querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>{panel.dataset.mode=i?'period':'all';pjMount()});
+   panel.addEventListener('toggle',()=>{panel.dataset.touched='yes'});
+  }
+  const last=pakkomWeekCalendar.at(-1),period=panel.dataset.mode==='period';
+  const from=period?(state.from||pakkomWeekCalendar[0]):book.start,to=period?(state.to||last):last;
+  const m=pjMeasure(from,to),fmt=n=>Math.round(n).toLocaleString('ru-RU'),rub=n=>fmt(n)+' ₽';
+  const range=(l,h)=>Math.abs(l-h)<.005?rub(l):fmt(l)+'–'+rub(h);
+  const gap=r=>range(r.paid-r.hi,r.paid-r.lo);
+  const date=d=>d.slice(8)+'.'+d.slice(5,7);
+  const res=m.pending||m.missing?'Уточняется':rub(m.result);
+  const clients=m.pending?'Уточняется':m.client;
+  const safe=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  panel.querySelector('summary').innerHTML='Пижамы · клиенты и самовыкупы <span>'+date(from)+'–'+date(to)+'</span> <b>Клиенты '+clients+'</b> <b>Самовыкупы '+(m.pending?'уточняются':m.count)+(m.returns?' · возврат '+m.returns:'')+'</b> <b class="'+(m.result<0?'pjLoss':'pjGain')+'">Итог '+res+'</b>';
+  panel.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',String(!!i===period)));
+  panel.querySelector('.pjModes span').textContent='Все 5 цветов · без старого красного';
+  const line=(r,total)=>'<tr><td>'+ (total?'Итого':safe(r.name)+' <small>'+safe(r.id)+'</small>')+'</td><td>'+r.wb+'</td><td class="pjGain">'+(r.pending?'Уточняется':r.client)+'</td><td>'+(r.pending?'Уточняется':r.count)+'</td><td>'+r.returns+'</td><td>'+rub(r.ads)+'</td><td>'+(r.pending?'Уточняется':r.shared?(r.paid?rub(r.paid)+' + доля':'В группе'):rub(r.paid))+'</td><td>'+(r.pending?'Уточняется':range(r.lo,r.hi))+'</td><td>'+(r.pending?'Уточняется':r.shared?(r.paid?range(r.paid-r.singleHi,r.paid-r.singleLo)+' + доля':'В группе'):gap(r))+'</td><td>'+(r.pending?'Уточняется':r.shared&&!r.paid?'В группе':range(r.minLoss,r.maxLoss)+(r.shared?' + доля':''))+'</td></tr>';
+  const total=line(m,true);
+  let body='<table><thead><tr><th>Цвет и артикул WB</th><th>Выкупы WB¹</th><th>Клиенты</th><th>Самовыкупы</th><th>Возврат своих</th><th>Реклама</th><th>Оплата своих¹</th><th>К выплате WB за свои¹</th><th>Разница²</th><th>Затраты на свои³</th></tr></thead><tbody>'+m.items.map(x=>line(x,false)).join('')+'</tbody><tfoot>'+total+'</tfoot></table>';
+  if(m.batch){const group=book.events.filter(e=>e.paid===null);const batchGap=range(m.batch-group.reduce((s,e)=>s+Math.max(...e.wb),0),m.batch-group.reduce((s,e)=>s+Math.min(...e.wb),0));body+='<p>29.11 · Общая оплата за чёрный, розовый и шоколадный — '+rub(m.batch)+'. Расход после выплаты WB — '+batchGap+'. С НДС по модели — '+range(m.batchLo,m.batchHi)+'. Разбивки оплаты по цветам нет.</p>';}
+  if(m.pending)body+='<p>Дата шоколадного самовыкупа внутри недели неизвестна. Выбери целиком 14–20 декабря или весь период.</p>';
+  if(m.items.some(x=>x.hi-x.lo>.005))body+='<p>Диапазон выплаты учитывает возможные совпадения в отчёте WB. Для точной суммы нужен номер покупки.</p>';
+  body+='<p>¹ После возвратов. ² Личная оплата после возвратов минус выплата WB за свои. ³ Разница с себестоимостью списанных костюмов и НДС по модели. Реклама показана отдельно.</p>';
+  if(!m.pending&&!m.missing)body+='<p>Затраты на свои уже входят в итог по ежедневной модели с рекламой и НДС. Из прибыли по пяти моделям вычтено '+rub(m.paid)+' личных расходов. Себестоимость возвращённых в продажу товаров восстановлена на '+rub(m.credit)+' до пересчёта НДС.</p>';
+  if(to>book.through.split('.').reverse().join('-'))body+='<p>Самовыкупы сверены по '+safe(book.through)+'. Новые операции требуют сверки.</p>';
+  panel.querySelector('.pjReport').innerHTML=body;
+  if(!panel.dataset.touched&&typeof base==='function'){
+   const shown=base(true);
+   if(shown.length&&shown.every(r=>Object.hasOwn(book.colors,String(r.nmId))))panel.open=true;
+  }
+ }
  function renderWeeks(){
+  pjMount();
   const grid=document.getElementById('weekGrid');
   if(!grid||!pakkomWeekCalendar.length)return;
   const first=pakkomWeekCalendar[0],last=pakkomWeekCalendar.at(-1);
@@ -532,7 +617,7 @@ function applyPakkomOwnerWeeksV1(source) {
   const decl='function '+name+'(){';
   if(html.includes(decl)){
    const original='pakkomOriginal'+name;
-   html=html.replace(decl,()=>decl+original+'();pakkomDecorateKpis('+JSON.stringify(id)+','+daily+');'+(daily?'pakkomRenderDailyStorno();':'')+'}function '+original+'(){');
+   html=html.replace(decl,()=>decl+original+'();pakkomDecorateKpis('+JSON.stringify(id)+','+daily+');'+(daily?'pakkomRenderDailyStorno();':'pjMount();')+'}function '+original+'(){');
   }
  }
  return html;
@@ -654,4 +739,12 @@ function applyPakkomExpenseBreakdownV1(source,update){
  if(entries.some(([d,v])=>Object.hasOwn(prior,d)&&JSON.stringify(prior[d])!==JSON.stringify(v)))throw Error('Expense breakdown overlaps with different values');
  data.projectExpenseBreakdown={days:Object.fromEntries(Object.entries({...prior,...update.days}).sort())};
  return source.slice(0,a+open.length)+JSON.stringify(data).replace(/</g,'\u003c')+source.slice(b);
+}
+
+function applyPrivatePurchases(source,update){
+ const open='<script id="data" type="application/json">',a=source.indexOf(open),b=source.indexOf('</scr'+'ipt>',a);
+ if(a<0||b<0||!update.events?.length)throw Error('Missing private purchase data');
+ const data=JSON.parse(source.slice(a+open.length,b));
+ data.privatePurchases=update;
+ return source.slice(0,a+open.length)+JSON.stringify(data).replace(/</g,'\\u003c')+source.slice(b);
 }
